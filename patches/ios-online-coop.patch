@@ -424,7 +424,7 @@ index 6eb22066ed4d214c4d840f27bf54783f4dd74102..e50a9bec17b1031bb817c9c585ce2b09
  struct StartGamePacket : public highlevel::PacketBase
  {
 diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air.xcodeproj/project.pbxproj b/Oxygen/sonic3air/build/_xcode/sonic3air.xcodeproj/project.pbxproj
-index 72ded401a6becc9badf0083de91efe88831ed57e..0f2287af0325547b6d979638eaccb3824b2497e4 100644
+index 72ded401a6becc9badf0083de91efe88831ed57e..32ca95fe13e6ecf1d683d1f4d4ad19c78657bc8c 100644
 --- a/Oxygen/sonic3air/build/_xcode/sonic3air.xcodeproj/project.pbxproj
 +++ b/Oxygen/sonic3air/build/_xcode/sonic3air.xcodeproj/project.pbxproj
 @@ -1720,7 +1720,7 @@
@@ -475,6 +475,17 @@ index 72ded401a6becc9badf0083de91efe88831ed57e..0f2287af0325547b6d979638eaccb382
  		9EC1F77C281788520073C39E /* CoreAudio.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreAudio.framework; path = System/Library/Frameworks/CoreAudio.framework; sourceTree = SDKROOT; };
  		9EC1F78128178BC40073C39E /* AudioToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AudioToolbox.framework; path = System/Library/Frameworks/AudioToolbox.framework; sourceTree = SDKROOT; };
  		9EC1F78628178C450073C39E /* ForceFeedback.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ForceFeedback.framework; path = System/Library/Frameworks/ForceFeedback.framework; sourceTree = SDKROOT; };
+@@ -4341,8 +4341,8 @@
+ 				9EED6AA02D0525E5008FAA51 /* LICENSE.txt */,
+ 			);
+ 			name = imgui;
+-			path = /Users/sappharad/Documents/Coding/sonic3air/framework/external/imgui/imgui;
+-			sourceTree = "<absolute>";
++			path = ../../../../framework/external/imgui/imgui;
++			sourceTree = SOURCE_ROOT;
+ 		};
+ 		9EF862312AD625F8006EB284 /* base */ = {
+ 			isa = PBXGroup;
 diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/Info.plist b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/Info.plist
 index a2dd29df12a5a3901b2f1e780927ce6c7f41ab8a..ea79e0757dcbc41680cd8e7622ea535fc30651d0 100644
 --- a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/Info.plist
