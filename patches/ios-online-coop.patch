@@ -671,7 +671,7 @@ index 5421b198be8c789f746841f712d911a15a6e4b8b..bb035e22f57e82254a833a8533ec4cb4
  private:
  	bool receiveInternal(ReceiveResult& outReceiveResult);
 diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air.xcodeproj/project.pbxproj b/Oxygen/sonic3air/build/_xcode/sonic3air.xcodeproj/project.pbxproj
-index 72ded401a6becc9badf0083de91efe88831ed57e..7b7d07636c013ee5676ee4f89f1d501093fd7f71 100644
+index 72ded401a6becc9badf0083de91efe88831ed57e..501c0fc33fae21067831f71f4bd3fe229727f223 100644
 --- a/Oxygen/sonic3air/build/_xcode/sonic3air.xcodeproj/project.pbxproj
 +++ b/Oxygen/sonic3air/build/_xcode/sonic3air.xcodeproj/project.pbxproj
 @@ -468,9 +468,6 @@
@@ -982,6 +982,28 @@ index 72ded401a6becc9badf0083de91efe88831ed57e..7b7d07636c013ee5676ee4f89f1d5010
  				9EB069B8248088B20080AC49 /* Preprocessor.cpp in Sources */,
  				9EBAFBFE2980DF01004F13AA /* CommandForwarder.cpp in Sources */,
  				9EB06A4F24808B2B0080AC49 /* ym2612.cpp in Sources */,
+@@ -6258,8 +6343,8 @@
+ 				INFOPLIST_KEY_UIMainStoryboardFile = Main;
+ 				INFOPLIST_KEY_UIRequiresFullScreen = YES;
+ 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
++				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
++				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+ 				INFOPLIST_KEY_UISupportsDocumentBrowser = YES;
+ 				IPHONEOS_DEPLOYMENT_TARGET = 13.0;
+ 				LD_RUNPATH_SEARCH_PATHS = (
+@@ -6316,8 +6401,8 @@
+ 				INFOPLIST_KEY_UIMainStoryboardFile = Main;
+ 				INFOPLIST_KEY_UIRequiresFullScreen = YES;
+ 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
++				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
++				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+ 				INFOPLIST_KEY_UISupportsDocumentBrowser = YES;
+ 				IPHONEOS_DEPLOYMENT_TARGET = 13.0;
+ 				LD_RUNPATH_SEARCH_PATHS = (
 diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/Info.plist b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/Info.plist
 index a2dd29df12a5a3901b2f1e780927ce6c7f41ab8a..ea79e0757dcbc41680cd8e7622ea535fc30651d0 100644
 --- a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/Info.plist
@@ -996,10 +1018,10 @@ index a2dd29df12a5a3901b2f1e780927ce6c7f41ab8a..ea79e0757dcbc41680cd8e7622ea535f
  	<true/>
  </dict>
 diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm
-index 4466dd803612364a7b794410154326b3de2eeda0..696e83ec935a8910f036f89857e16b3d90167b20 100644
+index 4466dd803612364a7b794410154326b3de2eeda0..9aacdd72861b4aeacfa84d83c19f8ab21e91248d 100644
 --- a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm
 +++ b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm
-@@ -1,111 +1,153 @@
+@@ -1,111 +1,156 @@
 -//
 -//  main.m
 -//  sonic3air-ios
@@ -1168,6 +1190,7 @@ index 4466dd803612364a7b794410154326b3de2eeda0..696e83ec935a8910f036f89857e16b3d
 -		
 -		try
 +		EngineMain::earlySetup();
++		SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
 +		GameArgumentsReader arguments;
 +		arguments.read(argc, argv);
 +		EngineDelegate delegate;
@@ -1178,6 +1201,8 @@ index 4466dd803612364a7b794410154326b3de2eeda0..696e83ec935a8910f036f89857e16b3d
 +		if (!documents || ![files changeCurrentDirectoryPath:documents.path])
 +			return 1;
 +		[files createDirectoryAtURL:[documents URLByAppendingPathComponent:@"mods" isDirectory:YES]
++			withIntermediateDirectories:YES attributes:nil error:nil];
++		[files createDirectoryAtURL:[documents URLByAppendingPathComponent:@"staff-ghosts" isDirectory:YES]
 +			withIntermediateDirectories:YES attributes:nil error:nil];
 +
 +		NSURL* rom = [documents URLByAppendingPathComponent:@"Sonic_Knuckles_wSonic3.bin"];
@@ -1300,8 +1325,227 @@ index c1ad9757cc4946fe7ae1f02758560577085691d9..156bf5d09c788b222ddfbb6d33e233d3
  	GameApp::instance().onStartGame();
  	GameApp::instance().getMenuBackground().setGameStartedMenu();
  
+diff --git a/Oxygen/sonic3air/source/sonic3air/Game.cpp b/Oxygen/sonic3air/source/sonic3air/Game.cpp
+index def5b915954522496ced75a3298be0c1e5059041..a96837361e73d8874cab8a5cb019d71290ec77bd 100644
+--- a/Oxygen/sonic3air/source/sonic3air/Game.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/Game.cpp
+@@ -541,7 +541,7 @@ void Game::onPostUpdateFrame()
+ 		std::vector<int> otherTimes;
+ 		if (getPlayerRecorder().onTimeAttackFinish(hundreds, otherTimes))
+ 		{
+-			GameApp::instance().showTimeAttackResults(hundreds, otherTimes);
++			GameApp::instance().showTimeAttackResults(hundreds, otherTimes, mPlayerRecorder.getStaffGhostHundreds());
+ 		}
+ 	}
+ }
+diff --git a/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp b/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp
+index 757ccf9323e94bad2b0cabad0711d36cf0629dac..6d80ed0b16da4d68fee2c6ebcca21544d09e4fb4 100644
+--- a/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp
+@@ -19,6 +19,8 @@
+ #include "oxygen/rendering/parts/SpriteManager.h"
+ #include "oxygen/simulation/EmulatorInterface.h"
+ #include "oxygen/simulation/Simulation.h"
++#include <array>
++#include <memory>
+ 
+ 
+ namespace
+@@ -76,6 +78,56 @@ namespace
+ }
+ 
+ 
++std::optional<PlayerRecorder::Recording> PlayerRecorder::loadStaffGhost(uint16 zoneAndAct, uint8 category)
++{
++	std::wstring basename;
++	if (TimeAttackData::getSavePath(zoneAndAct, category, &basename).empty())
++		return std::nullopt;
++
++	const std::wstring filename = L"staff-ghosts/" + basename + L".s3rec";
++	const std::array<std::wstring, 2> paths = {
++		Configuration::instance().mAppDataPath + filename,
++		L"data/" + filename
++	};
++	for (const auto& path : paths)
++	{
++		std::unique_ptr<InputStream> stream(FTX::FileSystem->createInputStream(path));
++		if (stream == nullptr)
++			continue;
++		const size_t size = stream->getSize();
++		if (size == 0 || size > 2 * 1024 * 1024)
++			continue;
++		std::vector<uint8> buffer(size);
++		if (stream->read(buffer.data(), buffer.size()) != buffer.size())
++			continue;
++
++		Recording recording;
++		VectorBinarySerializer serializer(true, buffer);
++		if (serializeRecording(serializer, recording) && !recording.mFrames.empty() &&
++			recording.mZoneAndAct == zoneAndAct && recording.mCategory == category &&
++			std::all_of(recording.mFrames.begin(), recording.mFrames.end(), [](const Frame& frame) {
++				return frame.mPosition.x >= 0 && frame.mPosition.x <= 0xffff &&
++					frame.mPosition.y >= 0 && frame.mPosition.y <= 0xffff;
++			}))
++		{
++			recording.mIsStaffGhost = true;
++			return recording;
++		}
++	}
++	return std::nullopt;
++}
++
++std::optional<uint32> PlayerRecorder::getStaffGhostTime(uint16 zoneAndAct, uint8 category)
++{
++	const auto ghost = loadStaffGhost(zoneAndAct, category);
++	return ghost ? std::optional<uint32>(ghost->mTime) : std::nullopt;
++}
++
++int PlayerRecorder::getStaffGhostHundreds() const
++{
++	return mStaffGhost ? getHundreds(mStaffGhost->mTime) : -1;
++}
++
+ std::wstring PlayerRecorder::getUnusedRecordingFilename(const std::wstring& path, const std::wstring& basename)
+ {
+ 	// TODO: Initialize startup value from last session
+@@ -103,6 +155,7 @@ void PlayerRecorder::reset()
+ 
+ 	mCurrentRecording.mFrames.clear();
+ 	mCurrentPlaybacks.clear();
++	mStaffGhost.reset();
+ }
+ 
+ void PlayerRecorder::setEmulatorInterface(EmulatorInterface& emulatorInterface)
+@@ -120,6 +173,8 @@ void PlayerRecorder::initForDirectory(const std::wstring& directory, const std::
+ 	const std::wstring filename = getUnusedRecordingFilename(directory, recBaseFilename);
+ 	setCurrentDirectory(directory);
+ 	initRecording(filename, zoneAndAct, category);
++	if (mMaxGhosts > 0)
++		mStaffGhost = loadStaffGhost(zoneAndAct, category);
+ 
+ 	// Load entries from the time attack table
+ 	{
+@@ -170,8 +225,9 @@ void PlayerRecorder::initPlayback(const std::wstring& filename)
+ 		{
+ 			Recording& recording = vectorAdd(mCurrentPlaybacks);
+ 			recording.mFilename = filename;
+-			recording.mVisible = ((int)mCurrentPlaybacks.size() <= mMaxGhosts);
+-			recording.mIndex = mCurrentPlaybacks.size() - 1;
++			const size_t staffSlots = mStaffGhost ? 1 : 0;
++			recording.mVisible = ((int)(mCurrentPlaybacks.size() + staffSlots) <= mMaxGhosts);
++			recording.mIndex = mCurrentPlaybacks.size() - 1 + staffSlots;
+ 
+ 			bool success = false;
+ 			VectorBinarySerializer serializer(true, buffer);
+@@ -211,6 +267,8 @@ void PlayerRecorder::onPostUpdateFrame()
+ 		}
+ 
+ 		// Playback
++		if (mStaffGhost)
++			updatePlayback(*mStaffGhost, frameNumber);
+ 		for (const Recording& recording : mCurrentPlaybacks)
+ 		{
+ 			updatePlayback(recording, frameNumber);
+@@ -378,7 +436,8 @@ void PlayerRecorder::updatePlayback(const Recording& recording, uint16 frameNumb
+ 
+ 	const uint8 character = (recording.mCategory >> 4) - 1;
+ 	const Vec2i velocity = (frameNumber > 0) ? (frame.mPosition - recording.mFrames[frameNumber-1].mPosition) : Vec2i(0, 1);
+-	s3air::drawPlayerSprite(emulatorInterface, character, Vec2i(px, py), velocity, frame.mSprite, frame.mFlags & 0x43, frame.mRotation, Color(1.5f, 1.5f, 1.5f, 0.65f), &frameNumber, Color(1.5f, 1.5f, 1.5f, 0.65f), 0x99990000 + recording.mIndex * 0x10);
++	const Color tint = recording.mIsStaffGhost ? Color(0.6f, 1.25f, 1.5f, 0.75f) : Color(1.5f, 1.5f, 1.5f, 0.65f);
++	s3air::drawPlayerSprite(emulatorInterface, character, Vec2i(px, py), velocity, frame.mSprite, frame.mFlags & 0x43, frame.mRotation, tint, &frameNumber, tint, 0x99990000 + recording.mIndex * 0x10);
+ }
+ 
+ bool PlayerRecorder::serializeRecording(VectorBinarySerializer& serializer, Recording& recording)
+@@ -408,6 +467,8 @@ bool PlayerRecorder::serializeRecording(VectorBinarySerializer& serializer, Reco
+ 	if (formatVersion >= 0x0106)
+ 	{
+ 		serializer.serializeArraySize(recording.mSettings);
++		if (serializer.isReading() && (serializer.hasError() || recording.mSettings.size() > serializer.getRemaining() / 5))
++			return false;
+ 		for (auto& pair : recording.mSettings)
+ 		{
+ 			serializer.serialize(pair.first);
+@@ -423,6 +484,8 @@ bool PlayerRecorder::serializeRecording(VectorBinarySerializer& serializer, Reco
+ 	// Meta data
+ 	serializer & recording.mZoneAndAct;
+ 	serializer & recording.mCategory;
++	if (serializer.hasError())
++		return false;
+ 
+ 	if (formatVersion < 0x0104)
+ 	{
+@@ -433,7 +496,11 @@ bool PlayerRecorder::serializeRecording(VectorBinarySerializer& serializer, Reco
+ 	// Number of frames
+ 	if (serializer.isReading())
+ 	{
+-		recording.mFrames.resize(serializer.read<uint32>());
++		const uint32 frames = serializer.read<uint32>();
++		const size_t bytesPerFrame = formatVersion < 0x0105 ? 13 : 14;
++		if (serializer.hasError() || frames > 0x10000 || frames > serializer.getRemaining() / bytesPerFrame)
++			return false;
++		recording.mFrames.resize(frames);
+ 		recording.mTime = (uint32)recording.mFrames.size();
+ 	}
+ 	else
+@@ -460,5 +527,5 @@ bool PlayerRecorder::serializeRecording(VectorBinarySerializer& serializer, Reco
+ 		serializer & frame.mFlags;
+ 	}
+ 
+-	return true;
++	return !serializer.hasError();
+ }
+diff --git a/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.h b/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.h
+index a0a4bc7a58e1f46631fdbb01c79c6c0d6941d76f..fb83d7181a3f79ede056a7436516e4fe95ceffc6 100644
+--- a/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.h
++++ b/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.h
+@@ -9,11 +9,13 @@
+ #pragma once
+ 
+ #include <rmxbase.h>
++#include <optional>
+ 
+ 
+ class PlayerRecorder
+ {
+ public:
++	static std::optional<uint32> getStaffGhostTime(uint16 zoneAndAct, uint8 category);
+ 	static std::wstring getUnusedRecordingFilename(const std::wstring& path, const std::wstring& basename);
+ 
+ public:
+@@ -32,6 +34,7 @@ public:
+ 	void onPostUpdateFrame();
+ 	bool onTimeAttackFinish(int& hundreds, std::vector<int>& otherTimes);
+ 
++	int getStaffGhostHundreds() const;
+ 	inline void setMaxGhosts(int maxGhosts)  { mMaxGhosts = maxGhosts; }
+ 
+ private:
+@@ -64,6 +67,7 @@ private:
+ 		int    mRank = 0;
+ 		uint32 mTime = 0;
+ 		bool   mVisible = true;
++		bool   mIsStaffGhost = false;
+ 		size_t mIndex = 0;			// Only valid during playback
+ 		std::vector<Frame> mFrames;
+ 	};
+@@ -72,7 +76,8 @@ private:
+ 	void updateRecording(Recording& recording, uint16 frameNumber);
+ 	void updatePlayback(const Recording& recording, uint16 frameNumber);
+ 
+-	bool serializeRecording(VectorBinarySerializer& serializer, Recording& recording);
++	static bool serializeRecording(VectorBinarySerializer& serializer, Recording& recording);
++	static std::optional<Recording> loadStaffGhost(uint16 zoneAndAct, uint8 category);
+ 
+ private:
+ 	EmulatorInterface* mEmulatorInterface = nullptr;
+@@ -91,4 +96,5 @@ private:
+ 
+ 	Recording mCurrentRecording;
+ 	std::vector<Recording> mCurrentPlaybacks;
++	std::optional<Recording> mStaffGhost;
+ };
 diff --git a/Oxygen/sonic3air/source/sonic3air/menu/GameApp.cpp b/Oxygen/sonic3air/source/sonic3air/menu/GameApp.cpp
-index 7f757304039f5e35cc1f2bb3c1f0778fd28a7a0e..a8bf93d6a3c5b118e9877f5ccf2f93f91270004a 100644
+index 7f757304039f5e35cc1f2bb3c1f0778fd28a7a0e..60ac6abc9fe3c4cbbe69b288f0268d294677b84d 100644
 --- a/Oxygen/sonic3air/source/sonic3air/menu/GameApp.cpp
 +++ b/Oxygen/sonic3air/source/sonic3air/menu/GameApp.cpp
 @@ -7,6 +7,7 @@
@@ -1362,7 +1606,7 @@ index 7f757304039f5e35cc1f2bb3c1f0778fd28a7a0e..a8bf93d6a3c5b118e9877f5ccf2f93f9
  	mCurrentState = State::INGAME;
  	mRemoveChild = mMenuBackground;
  	mGameView->setFadedIn();
-@@ -293,9 +326,17 @@ void GameApp::restartTimeAttack()
+@@ -293,15 +326,24 @@ void GameApp::restartTimeAttack()
  
  void GameApp::returnToMenu()
  {
@@ -1371,17 +1615,25 @@ index 7f757304039f5e35cc1f2bb3c1f0778fd28a7a0e..a8bf93d6a3c5b118e9877f5ccf2f93f9
  	openMainMenu();
  }
  
+-void GameApp::showTimeAttackResults(int hundreds, const std::vector<int>& otherTimes)
 +void GameApp::onDirectCoopEnded()
 +{
 +	returnToMenu();
 +	SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Online co-op", "The online session ended.", &EngineMain::instance().getSDLWindow());
 +}
 +
- void GameApp::showTimeAttackResults(int hundreds, const std::vector<int>& otherTimes)
++void GameApp::showTimeAttackResults(int hundreds, const std::vector<int>& otherTimes, int staffHundreds)
  {
  	mCurrentState = State::TIME_ATTACK_RESULTS;
+ 	if (mTimeAttackResultsMenu->getParent() != mGameView)
+ 	{
+ 		mTimeAttackResultsMenu->setYourTime(hundreds);
++		mTimeAttackResultsMenu->setStaffGhostTime(staffHundreds);
+ 		for (int time : otherTimes)
+ 		{
+ 			mTimeAttackResultsMenu->addOtherTime(time);
 diff --git a/Oxygen/sonic3air/source/sonic3air/menu/GameApp.h b/Oxygen/sonic3air/source/sonic3air/menu/GameApp.h
-index 747226dc418f6f3ade0a40c181661f6e792bf813..1248338c6dd89b4e2ffe575ed980a44841fa0192 100644
+index 747226dc418f6f3ade0a40c181661f6e792bf813..c1ff3a59411a0c620bc9ef9c0e1e96cc3074d51c 100644
 --- a/Oxygen/sonic3air/source/sonic3air/menu/GameApp.h
 +++ b/Oxygen/sonic3air/source/sonic3air/menu/GameApp.h
 @@ -31,10 +31,12 @@ public:
@@ -1397,6 +1649,15 @@ index 747226dc418f6f3ade0a40c181661f6e792bf813..1248338c6dd89b4e2ffe575ed980a448
  	void openTitleScreen();
  	void openMainMenu();
  	void openOptionsMenuInGame();
+@@ -43,7 +45,7 @@ public:
+ 	void restartTimeAttack();
+ 	void returnToMenu();
+ 
+-	void showTimeAttackResults(int hundreds, const std::vector<int>& otherTimes);
++	void showTimeAttackResults(int hundreds, const std::vector<int>& otherTimes, int staffHundreds);
+ 	void enableStillImageBlur(bool enable, float timeout = 0.0f);
+ 
+ 	void showUnlockedWindow(SecretUnlockedWindow::EntryType entryType, const std::string& title, const std::string& content);
 @@ -76,6 +78,7 @@ private:
  	DrawerTexture mDisclaimerTexture;
  	float mDisclaimerVisibility = 0.0f;
@@ -1580,4 +1841,86 @@ index f3d3e05443e27896d0c5fef046658e45533d5093..0bee50eb32b386b7df0d39488afdc0fb
 +	bool mOnlineDialogOpen = false;
 +#endif
  	State mState = State::INACTIVE;
+ };
+diff --git a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.cpp b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.cpp
+index a531043d58cd3a98fdb4325322aa036500bb2802..26402be0a32dbbb328cd6f6557100e0b0f8416bc 100644
+--- a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.cpp
+@@ -15,6 +15,7 @@
+ #include "sonic3air/audio/AudioOut.h"
+ #include "sonic3air/data/SharedDatabase.h"
+ #include "sonic3air/data/TimeAttackData.h"
++#include "sonic3air/data/PlayerRecorder.h"
+ 
+ #include "oxygen/application/Application.h"
+ #include "oxygen/application/gameview/GameView.h"
+@@ -229,6 +230,9 @@ void TimeAttackMenu::update(float timeElapsed)
+ 			}
+ 		}
+ 
++		const auto staffTime = PlayerRecorder::getStaffGhostTime(mBestTimesForZoneAct, mBestTimesForCharacters);
++		mStaffGhostTarget = staffTime ? "Staff Ghost: " + TimeAttackData::getTimeString(*staffTime, 1) : "Staff Ghost: none";
++
+ 		mBestTimes.clear();
+ 		if (nullptr != timeAttackTable)
+ 		{
+@@ -321,6 +325,9 @@ void TimeAttackMenu::render()
+ 			drawer.printText(global::mOxyfontRegular, rect, "-' --\" --", 5, Color(0.9f, 0.9f, 0.9f, alpha));
+ 	}
+ 
++	if (!mStaffGhostTarget.empty())
++		drawer.printText(global::mOxyfontRegular, Recti(anchorX - 160, 179, 200, 10), mStaffGhostTarget, 5, Color(0.45f, 0.9f, 1.0f, alpha));
++
+ 	drawer.performRendering();
+ }
+ 
+diff --git a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.h b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.h
+index 250306a8287afc5584293d60121bdfb084e5c00e..aeaf436ea3579741301f8cb754bccd96f146924b 100644
+--- a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.h
++++ b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.h
+@@ -57,6 +57,7 @@ private:
+ 	int mPreferredAct = 0;	// 0 or 1
+ 
+ 	std::vector<std::string> mBestTimes;
++	std::string mStaffGhostTarget;
+ 	uint8 mBestTimesForCharacters = 0xff;
+ 	uint16 mBestTimesForZoneAct = 0xffff;
+ };
+diff --git a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackResultsMenu.cpp b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackResultsMenu.cpp
+index 9f999dc448cba7856daa0e7a788185120ed75c73..86a658deee9c9e14379efa343cc8c22d45559a65 100644
+--- a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackResultsMenu.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackResultsMenu.cpp
+@@ -123,6 +123,13 @@ void TimeAttackResultsMenu::render()
+ 		const String text = String("Your time:   ") + formatTime(mYourTime, true);
+ 		drawer.printText(global::mSonicFontC, Vec2i(76 + std::min(roundToInt(mTime * 500) - 160, 0), 97), text, 1);
+ 
++		if (mStaffGhostTime >= 0)
++		{
++			const String staffTime = String("Staff Ghost: ") + formatTime(mStaffGhostTime);
++			const Color color = mYourTime < mStaffGhostTime ? Color::YELLOW : Color(0.45f, 0.9f, 1.0f);
++			drawer.printText(global::mOxyfontRegular, Vec2i(76, 119), staffTime, 1, color);
++		}
++
+ 		if (!mBetterTimes.empty())
+ 		{
+ 			const String text = (mBetterTimes.size() == 1) ? "Time to beat:" : "Times to beat:";
+diff --git a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackResultsMenu.h b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackResultsMenu.h
+index 1ecfcd8163528a833cadf3b67a6b64f5ccb67dfa..7d4d975bd9536dbdd0e7fc192de56dbf6aec2fa3 100644
+--- a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackResultsMenu.h
++++ b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackResultsMenu.h
+@@ -26,6 +26,7 @@ public:
+ 	virtual void render() override;
+ 
+ 	void setYourTime(int hundreds);
++	void setStaffGhostTime(int hundreds) { mStaffGhostTime = hundreds; }
+ 	void addOtherTime(int hundreds);
+ 
+ private:
+@@ -35,6 +36,7 @@ private:
+ 	bool mGameStopped = false;
+ 
+ 	int mYourTime = 0;
++	int mStaffGhostTime = -1;
+ 	std::vector<int> mBetterTimes;
+ 	std::vector<int> mWorseTimes;
  };

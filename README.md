@@ -47,7 +47,30 @@ The service introduces the two peers by exchanging their observed IPv4 addresses
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:e3d496ec2f9808569078b3d4ffd9893225650185d7c9cac5b88608819291b704 -->
+
+## Landscape and Time Attack
+
+The iPhone and iPad app supports both landscape orientations.
+
+To add a Staff Ghost, copy a compatible Sonic 3 A.I.R. `.s3rec` replay into **Files → On My iPhone / iPad → Sonic 3 AIR → staff-ghosts**. The filename is the zone, act, and character category. For example:
+
+| Time Attack category | Angel Island Act 1 filename |
+| --- | --- |
+| Sonic | `aiz1_sonic.s3rec` |
+| Sonic, Max Control | `aiz1_sonic_max.s3rec` |
+| Tails | `aiz1_tails.s3rec` |
+| Knuckles | `aiz1_knuckles.s3rec` |
+
+Time Attack shows the ghost's target time when a replay matches the selected act and category. With **Time Attack Ghosts** enabled in Options, one ghost slot is used for the Staff Ghost. The results screen compares your time with its target separately from personal records.
+
+This build includes support for loading staff recordings. To bundle authorized recordings in a custom build, place the named files under `Oxygen/sonic3air/build/_xcode/data/staff-ghosts/` before archiving. A compatible file in the app's Files folder takes precedence.
+
 ## Build the IPA
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 
