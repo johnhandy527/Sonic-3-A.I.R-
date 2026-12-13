@@ -1077,7 +1077,7 @@ index a2dd29d..e94f378 100644
  	<true/>
  </dict>
 diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm
-index 4466dd8..12f2840 100644
+index 4466dd8..fbfcf27 100644
 --- a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm
 +++ b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm
 @@ -1,111 +1,157 @@
@@ -1250,7 +1250,7 @@ index 4466dd8..12f2840 100644
 -		try
 +		EngineMain::earlySetup();
 +		SDL_SetHint(SDL_HINT_ORIENTATIONS, "Portrait PortraitUpsideDown LandscapeLeft LandscapeRight");
-+		SDL_SetHint(SDL_HINT_ACCELEREROMETER_AS_JOYSTICK, "0");
++		SDL_SetHint(SDL_HINT_ACCELEROMETER_AS_JOYSTICK, "0");
 +		GameArgumentsReader arguments;
 +		arguments.read(argc, argv);
 +		EngineDelegate delegate;
