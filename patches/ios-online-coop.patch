@@ -293,10 +293,32 @@ index 5c4faf2970402b4bb15630f1c5154c10952efd6c..752aa4a89da945d49b843da6d462cf80
  	};
  
 diff --git a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.cpp b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.cpp
-index 2a068f7399bd75ce92ffe09fb9114c040f854caa..d09d7e008b388804848875429901e70e52b7318b 100644
+index 2a068f7399bd75ce92ffe09fb9114c040f854caa..9c0e1b1941ad91925a929b05bb5df4ac144a4b56 100644
 --- a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.cpp
 +++ b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.cpp
-@@ -39,6 +39,24 @@ NetplayManager::~NetplayManager()
+@@ -16,10 +16,21 @@
+ #include "oxygen_netcore/serverclient/ProtocolVersion.h"
+ 
+ 
++#include <random>
++
+ #define USE_IPv6 false
+ 
++namespace
++{
++	constexpr std::array<uint8, 4> MATCH_MAGIC = { 'S', '3', 'Q', 1 };
++	enum MatchCommand : uint8 { JOIN = 1, CHALLENGE, READY, WAITING, MATCH, PUNCH, LEAVE, ENDED };
++	constexpr size_t MATCH_HEADER = 21;
++	constexpr float MATCH_CONNECT_TIMEOUT = 18.0f;
++}
++
+ 
+ NetplayManager::NetplayManager() :
++	mUDPSocket(*this),
+ 	mConnectionManager(&mUDPSocket, nullptr, *this, network::HIGHLEVEL_PROTOCOL_VERSION_RANGE),
+ 	mExternalAddressQuery(mConnectionManager, USE_IPv6)
+ {
+@@ -39,6 +50,173 @@ NetplayManager::~NetplayManager()
  	closeConnections();
  }
  
@@ -309,8 +331,157 @@ index 2a068f7399bd75ce92ffe09fb9114c040f854caa..d09d7e008b388804848875429901e70e
 +	return true;
 +}
 +
++bool NetplayManager::openQuickMatch(const SocketAddress& matchmaker)
++{
++	closeConnections();
++	Sockets::startupSockets();
++	if (!matchmaker.isValid() || !mUDPSocket.bindToAnyPort(Sockets::ProtocolFamily::IPv4))
++		return false;
++
++	std::random_device random;
++	for (auto& byte : mMatchNonce)
++		byte = static_cast<uint8>(random());
++	mMatchmakerAddress = matchmaker;
++	mDirectCoop = true;
++	mMatchBuild = EngineMain::getDelegate().getAppMetaData().mBuildVersionNumber;
++	mMatchState = MatchState::CONNECTING;
++	updateMatch(0.0f);
++	return true;
++}
++
++void NetplayManager::sendMatchPacket(uint8 command, const MatchTicket& ticket, const uint8* data, size_t size)
++{
++	std::vector<uint8> packet;
++	packet.reserve(MATCH_HEADER + size);
++	packet.insert(packet.end(), MATCH_MAGIC.begin(), MATCH_MAGIC.end());
++	packet.push_back(command);
++	packet.insert(packet.end(), ticket.begin(), ticket.end());
++	if (size != 0)
++		packet.insert(packet.end(), data, data + size);
++	mUDPSocket.sendData(packet, mMatchmakerAddress);
++}
++
++void NetplayManager::updateMatch(float seconds)
++{
++	if (mMatchState == MatchState::NONE || mMatchState == MatchState::FAILED)
++		return;
++	mMatchElapsed += seconds;
++	if (mMatchState == MatchState::MATCHED)
++	{
++		const bool playing = (mNetplayHost != nullptr && mNetplayHost->getHostState() == NetplayHost::HostState::GAME_RUNNING) ||
++			(mNetplayClient != nullptr && mNetplayClient->getState() == NetplayClient::State::GAME_RUNNING);
++		if (playing || directCoopEnded())
++			return;
++		if (mMatchElapsed >= MATCH_CONNECT_TIMEOUT)
++		{
++			mMatchState = MatchState::FAILED;
++			return;
++		}
++		mMatchRetry -= seconds;
++		if (mMatchRetry <= 0.0f)
++		{
++			mMatchRetry = 0.25f;
++			// Open a path to the peer from the same UDP port used by the game.
++			const uint8 punch[] = { 'S', '3', 'Q', 1, PUNCH };
++			mUDPSocket.sendData(punch, sizeof(punch), mMatchPeer);
++		}
++		return;
++	}
++
++	mMatchSilence += seconds;
++	if (mMatchSilence >= 12.0f || mMatchElapsed >= 120.0f)
++	{
++		mMatchState = MatchState::FAILED;
++		return;
++	}
++
++	mMatchRetry -= seconds;
++	if (mMatchRetry > 0.0f)
++		return;
++	mMatchRetry = 1.0f;
++
++	// JOIN padding keeps the response no larger than the unauthenticated request.
++	uint8 payload[20] = {};
++	for (int i = 0; i < 4; ++i)
++		payload[16 + i] = static_cast<uint8>(mMatchBuild >> (i * 8));
++	if (mHasMatchTicket)
++		std::copy(mMatchTicket.begin(), mMatchTicket.end(), payload);
++	sendMatchPacket(mHasMatchTicket ? READY : JOIN, mMatchNonce, payload, sizeof(payload));
++}
++
++void NetplayManager::acceptMatch(bool host)
++{
++	mMatchState = MatchState::MATCHED;
++	mMatchElapsed = mMatchRetry = 0.0f;
++	if (host)
++		mNetplayHost = new NetplayHost(mConnectionManager, *this);
++	else
++	{
++		mNetplayClient = new NetplayClient(mConnectionManager, *this);
++		mNetplayClient->connectDirectlyToHost(mMatchPeer.getIP(), mMatchPeer.getPort());
++	}
++}
++
++bool NetplayManager::MatchSocket::receiveNonBlocking(ReceiveResult& result)
++{
++	if (mOwner.mMatchState == MatchState::NONE)
++		return UDPSocket::receiveNonBlocking(result);
++
++	for (int i = 0; i < 64 && UDPSocket::receiveNonBlocking(result); ++i)
++	{
++		const auto& packet = result.mBuffer;
++		const bool matchmaking = packet.size() >= MATCH_MAGIC.size() &&
++			std::equal(MATCH_MAGIC.begin(), MATCH_MAGIC.end(), packet.begin());
++		if (mOwner.mMatchState == MatchState::MATCHED && result.mSenderAddress == mOwner.mMatchPeer && !matchmaking)
++			return true;
++		if (!matchmaking || result.mSenderAddress != mOwner.mMatchmakerAddress || packet.size() < MATCH_HEADER)
++			continue;
++
++		const uint8 command = packet[4];
++		const auto ticket = packet.begin() + 5;
++		const size_t payloadSize = packet.size() - MATCH_HEADER;
++		if (command == CHALLENGE && !mOwner.mHasMatchTicket && mOwner.mMatchState == MatchState::CONNECTING &&
++			payloadSize == mOwner.mMatchTicket.size() &&
++			std::equal(mOwner.mMatchNonce.begin(), mOwner.mMatchNonce.end(), ticket))
++		{
++			std::copy_n(packet.begin() + MATCH_HEADER, payloadSize, mOwner.mMatchTicket.begin());
++			mOwner.mHasMatchTicket = true;
++			mOwner.mMatchRetry = 0.0f;
++			continue;
++		}
++		if (!mOwner.mHasMatchTicket || !std::equal(mOwner.mMatchTicket.begin(), mOwner.mMatchTicket.end(), ticket))
++			continue;
++
++		if (command == WAITING && payloadSize == 0 && (mOwner.mMatchState == MatchState::CONNECTING || mOwner.mMatchState == MatchState::SEARCHING))
++		{
++			mOwner.mMatchState = MatchState::SEARCHING;
++			mOwner.mMatchSilence = 0.0f;
++		}
++		else if (command == MATCH && payloadSize == 7 && packet[MATCH_HEADER] <= 1 &&
++			(mOwner.mMatchState == MatchState::CONNECTING || mOwner.mMatchState == MatchState::SEARCHING))
++		{
++			const uint8* endpoint = packet.data() + MATCH_HEADER + 1;
++			const uint16 port = static_cast<uint16>((endpoint[4] << 8) | endpoint[5]);
++			if (port == 0)
++				continue;
++			const std::string ip = std::to_string(endpoint[0]) + "." + std::to_string(endpoint[1]) + "." +
++				std::to_string(endpoint[2]) + "." + std::to_string(endpoint[3]);
++			mOwner.mMatchPeer.set(ip, port);
++			mOwner.acceptMatch(packet[MATCH_HEADER] == 0);
++		}
++		else if (command == ENDED && payloadSize == 0 && mOwner.mMatchState != MatchState::MATCHED)
++		{
++			mOwner.mMatchState = MatchState::FAILED;
++		}
++	}
++
++	return false;
++}
++
 +bool NetplayManager::directCoopEnded() const
 +{
++	if (mMatchState == MatchState::FAILED)
++		return true;
 +	if (!mDirectCoop)
 +		return false;
 +	if (mNetplayHost != nullptr)
@@ -321,15 +492,31 @@ index 2a068f7399bd75ce92ffe09fb9114c040f854caa..d09d7e008b388804848875429901e70e
  bool NetplayManager::setupAsHost(bool registerSessionAtServer, uint16 port)
  {
  	if (!restartConnection(true, port) || nullptr == mNetplayHost)
-@@ -73,6 +91,7 @@ void NetplayManager::closeConnections()
+@@ -72,7 +250,15 @@ void NetplayManager::closeConnections()
+ 	SAFE_DELETE(mNetplayHost);
  	SAFE_DELETE(mNetplayClient);
  	mExternalAddressQuery.reset();
++	if (mHasMatchTicket)
++		sendMatchPacket(LEAVE, mMatchTicket);
  	mUDPSocket.close();
++	mMatchmakerAddress.clear();
++	mMatchPeer.clear();
++	mMatchState = MatchState::NONE;
++	mHasMatchTicket = false;
++	mMatchRetry = mMatchSilence = mMatchElapsed = 0.0f;
 +	mDirectCoop = false;
  }
  
  void NetplayManager::updateConnections(float deltaSeconds)
-@@ -180,7 +199,7 @@ bool NetplayManager::onReceivedPacket(ReceivedPacketEvaluation& evaluation)
+@@ -82,6 +268,7 @@ void NetplayManager::updateConnections(float deltaSeconds)
+ 
+ 	mConnectionManager.updateConnectionManager();
+ 
++	updateMatch(deltaSeconds);
+ 	mExternalAddressQuery.updateQuery(deltaSeconds);
+ 
+ 	if (nullptr != mNetplayHost)
+@@ -180,7 +367,7 @@ bool NetplayManager::onReceivedPacket(ReceivedPacketEvaluation& evaluation)
  	return false;
  }
  
@@ -338,7 +525,7 @@ index 2a068f7399bd75ce92ffe09fb9114c040f854caa..d09d7e008b388804848875429901e70e
  {
  	closeConnections();
  	Sockets::startupSockets();
-@@ -190,7 +209,7 @@ bool NetplayManager::restartConnection(bool asHost, uint16 hostPort)
+@@ -190,7 +377,7 @@ bool NetplayManager::restartConnection(bool asHost, uint16 hostPort)
  	{
  		if (!mUDPSocket.bindToPort(hostPort, protocolFamily))
  		{
@@ -347,7 +534,7 @@ index 2a068f7399bd75ce92ffe09fb9114c040f854caa..d09d7e008b388804848875429901e70e
  			return false;
  		}
  	}
-@@ -198,7 +217,7 @@ bool NetplayManager::restartConnection(bool asHost, uint16 hostPort)
+@@ -198,7 +385,7 @@ bool NetplayManager::restartConnection(bool asHost, uint16 hostPort)
  	{
  		if (!mUDPSocket.bindToAnyPort(protocolFamily))
  		{
@@ -356,7 +543,7 @@ index 2a068f7399bd75ce92ffe09fb9114c040f854caa..d09d7e008b388804848875429901e70e
  			return false;
  		}
  	}
-@@ -212,6 +231,8 @@ bool NetplayManager::restartConnection(bool asHost, uint16 hostPort)
+@@ -212,6 +399,8 @@ bool NetplayManager::restartConnection(bool asHost, uint16 hostPort)
  		mNetplayClient = new NetplayClient(mConnectionManager, *this);
  	}
  
@@ -367,23 +554,36 @@ index 2a068f7399bd75ce92ffe09fb9114c040f854caa..d09d7e008b388804848875429901e70e
  	return true;
  }
 diff --git a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.h b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.h
-index 7b868faf04693525d70508c178a205cc7517efb4..c27eb61613366e8b6754edcb672a139b5a8d2427 100644
+index 7b868faf04693525d70508c178a205cc7517efb4..c24f534ffe7d91cda943a904da6f25faf111623c 100644
 --- a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.h
 +++ b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.h
-@@ -34,6 +34,12 @@ public:
+@@ -12,6 +12,7 @@
+ 
+ #include "oxygen_netcore/network/ConnectionListener.h"
+ #include "oxygen_netcore/network/ConnectionManager.h"
++#include <array>
+ 
+ class ControlsIn;
+ class NetplayClient;
+@@ -34,6 +35,17 @@ public:
  	inline NetplayClient* getNetplayClient()				{ return mNetplayClient; }
  	inline const ExternalAddressQuery& getExternalAddressQuery() const  { return mExternalAddressQuery; }
  
 +	static constexpr uint8 DIRECT_COOP_MODE = 1;
 +	static constexpr float DIRECT_COOP_TIMEOUT = 15.0f;
 +	bool openDirectCoop(const char* hostIP);
++	enum class MatchState { NONE, CONNECTING, SEARCHING, MATCHED, FAILED };
++	static constexpr uint16 DEFAULT_MATCHMAKER_PORT = 28841;
++	bool openQuickMatch(const SocketAddress& matchmaker);
++	MatchState getMatchState() const { return mMatchState; }
++	bool hasMatchPeer() const { return mMatchPeer.isValid(); }
 +	bool isDirectCoop() const { return mDirectCoop; }
 +	bool directCoopEnded() const;
 +
  	bool setupAsHost(bool registerSessionAtServer, uint16 port = DEFAULT_HOST_PORT);
  	void startJoinViaServer();
  	void startJoinDirect(std::string_view ip, uint16 port);
-@@ -53,12 +59,13 @@ protected:
+@@ -53,12 +65,37 @@ protected:
  	virtual bool onReceivedPacket(ReceivedPacketEvaluation& evaluation) override;
  
  private:
@@ -391,7 +591,32 @@ index 7b868faf04693525d70508c178a205cc7517efb4..c27eb61613366e8b6754edcb672a139b
 +	bool restartConnection(bool asHost, uint16 hostPort = 0, bool directCoop = false);
  
  private:
- 	UDPSocket mUDPSocket;
+-	UDPSocket mUDPSocket;
++	class MatchSocket : public UDPSocket
++	{
++	public:
++		explicit MatchSocket(NetplayManager& owner) : mOwner(owner) {}
++		bool receiveNonBlocking(ReceiveResult& result) override;
++	private:
++		NetplayManager& mOwner;
++	};
++
++	using MatchTicket = std::array<uint8, 16>;
++	void sendMatchPacket(uint8 command, const MatchTicket& ticket, const uint8* data = nullptr, size_t size = 0);
++	void updateMatch(float seconds);
++	void acceptMatch(bool host);
++
++	MatchSocket mUDPSocket;
++	SocketAddress mMatchmakerAddress;
++	SocketAddress mMatchPeer;
++	MatchState mMatchState = MatchState::NONE;
++	MatchTicket mMatchNonce{};
++	MatchTicket mMatchTicket{};
++	bool mHasMatchTicket = false;
++	uint32 mMatchBuild = 0;
++	float mMatchRetry = 0.0f;
++	float mMatchSilence = 0.0f;
++	float mMatchElapsed = 0.0f;
  	ConnectionManager mConnectionManager;
  	bool mUseIPv6 = false;
 +	bool mDirectCoop = false;
@@ -423,6 +648,28 @@ index 6eb22066ed4d214c4d840f27bf54783f4dd74102..e50a9bec17b1031bb817c9c585ce2b09
  // Sent from host to clients
  struct StartGamePacket : public highlevel::PacketBase
  {
+diff --git a/Oxygen/oxygenengine/source/oxygen_netcore/network/Sockets.h b/Oxygen/oxygenengine/source/oxygen_netcore/network/Sockets.h
+index 5421b198be8c789f746841f712d911a15a6e4b8b..bb035e22f57e82254a833a8533ec4cb47d169504 100644
+--- a/Oxygen/oxygenengine/source/oxygen_netcore/network/Sockets.h
++++ b/Oxygen/oxygenengine/source/oxygen_netcore/network/Sockets.h
+@@ -176,7 +176,7 @@ public:
+ 	};
+ 
+ public:
+-	~UDPSocket();
++	virtual ~UDPSocket();
+ 
+ 	bool isValid() const;
+ 	void close();
+@@ -188,7 +188,7 @@ public:
+ 	bool sendData(const std::vector<uint8>& data, const SocketAddress& destinationAddress);
+ 
+ 	bool receiveBlocking(ReceiveResult& outReceiveResult);
+-	bool receiveNonBlocking(ReceiveResult& outReceiveResult);
++	virtual bool receiveNonBlocking(ReceiveResult& outReceiveResult);
+ 
+ private:
+ 	bool receiveInternal(ReceiveResult& outReceiveResult);
 diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air.xcodeproj/project.pbxproj b/Oxygen/sonic3air/build/_xcode/sonic3air.xcodeproj/project.pbxproj
 index 72ded401a6becc9badf0083de91efe88831ed57e..7b7d07636c013ee5676ee4f89f1d501093fd7f71 100644
 --- a/Oxygen/sonic3air/build/_xcode/sonic3air.xcodeproj/project.pbxproj
@@ -749,10 +996,10 @@ index a2dd29df12a5a3901b2f1e780927ce6c7f41ab8a..ea79e0757dcbc41680cd8e7622ea535f
  	<true/>
  </dict>
 diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm
-index 4466dd803612364a7b794410154326b3de2eeda0..77640ad58d91669a19276a1e0c6ea125d8194bc2 100644
+index 4466dd803612364a7b794410154326b3de2eeda0..696e83ec935a8910f036f89857e16b3d90167b20 100644
 --- a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm
 +++ b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm
-@@ -1,111 +1,109 @@
+@@ -1,111 +1,153 @@
 -//
 -//  main.m
 -//  sonic3air-ios
@@ -773,6 +1020,8 @@ index 4466dd803612364a7b794410154326b3de2eeda0..77640ad58d91669a19276a1e0c6ea125
 +#include "sonic3air/menu/MainMenu.h"
  #include "oxygen/platform/PlatformFunctions.h"
 +#include <SDL_syswm.h>
++#include <charconv>
++#include "oxygen/network/netplay/NetplayManager.h"
  
 -EngineDelegate _myDelegate;
 -EngineMain* _myMain;
@@ -796,9 +1045,26 @@ index 4466dd803612364a7b794410154326b3de2eeda0..77640ad58d91669a19276a1e0c6ea125
 -		if(![NSFileManager.defaultManager fileExistsAtPath:modsFolder.path]){
 -			//Creating the mods folder is what causes the game to appear in the Files app
 -			[NSFileManager.defaultManager createDirectoryAtURL:modsFolder withIntermediateDirectories:YES attributes:nil error:nil];
--		}
++	OnlineCoopChoice resolveMatchmaker(std::string_view input)
++	{
++		OnlineCoopChoice result{OnlineCoopChoice::Action::QUICK_MATCH, {}, NetplayManager::DEFAULT_MATCHMAKER_PORT};
++		const size_t colon = input.find(':');
++		const std::string_view host = input.substr(0, colon);
++		if (host.empty() || host.size() > 253 || host.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-") != std::string_view::npos)
++			return result;
++		if (colon != std::string_view::npos)
++		{
++			const char* end = input.data() + input.size();
++			const auto conversion = std::from_chars(input.data() + colon + 1, end, result.mPort);
++			if (conversion.ec != std::errc{} || conversion.ptr != end || result.mPort == 0)
++				return result;
+ 		}
 -		PlatformFunctions::mExAppDataPath = *String(myDocuments.path.UTF8String).toWString();
--	}
++		std::string address;
++		if (Sockets::resolveToIP(std::string(host), address, false))
++			result.mAddress = std::move(address);
++		return result;
+ 	}
 -	config.mAppDataPath = *String([myDocuments.path stringByAppendingString:@"/"].UTF8String).toWString();
 -	//Mount the end user build into its application support directory, because data/cache will be created
 -	[NSFileManager.defaultManager changeCurrentDirectoryPath:myDocuments.path];
@@ -807,26 +1073,22 @@ index 4466dd803612364a7b794410154326b3de2eeda0..77640ad58d91669a19276a1e0c6ea125
 -	bool loadedSettings = config.loadSettings(config.mAppDataPath + L"settings.json", Configuration::SettingsType::STANDARD);
 -	config.loadSettings(config.mAppDataPath + L"settings_input.json", Configuration::SettingsType::INPUT);
 -	if (loadedSettings)
++
 +	UIAlertAction* cancelAction()
  	{
 -		NSString* romPath = [NSString stringWithCString:((char*)config.mLastRomPath.c_str()) encoding:NSUTF8StringEncoding];
 -		if(![NSFileManager.defaultManager fileExistsAtPath:romPath]){
 -			loadedSettings = NO; //Bad settings are as good as no settings.
 -		}
--	}
++		return [UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:^(UIAlertAction*) {
++			sCoopChoice = OnlineCoopChoice{OnlineCoopChoice::Action::CANCEL, {}};
++		}];
+ 	}
 -	else{
 -		NSString* steamRomPath = [myDocuments.path stringByAppendingString:@"/Sonic_Knuckles_wSonic3.bin"];
 -		if([NSFileManager.defaultManager fileExistsAtPath:steamRomPath]){
 -			config.mLastRomPath = *String(steamRomPath.UTF8String).toWString();
 -			loadedSettings = YES;
--		}
-+		return [UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:^(UIAlertAction*) {
-+			sCoopChoice = OnlineCoopChoice{OnlineCoopChoice::Action::CANCEL, {}};
-+		}];
- 	}
--	
--	//loadedSettings = NO;//TEMP code
--	if (loadedSettings)
 +}
 +
 +bool openOnlineCoopDialog(SDL_Window& window)
@@ -841,18 +1103,44 @@ index 4466dd803612364a7b794410154326b3de2eeda0..77640ad58d91669a19276a1e0c6ea125
 +
 +	sCoopChoice.reset();
 +	UIAlertController* menu = [UIAlertController alertControllerWithTitle:@"Online co-op"
-+		message:@"Host as Sonic or join a friend as Tails. Press Start to leave the game."
++		message:@"Quick Match shares your network address with one matched player. For a private game, use Host or Join."
 +		preferredStyle:UIAlertControllerStyleAlert];
 +	[menu addAction:[UIAlertAction actionWithTitle:@"Host" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
 +		sCoopChoice = OnlineCoopChoice{OnlineCoopChoice::Action::HOST, {}};
 +	}]];
 +	[menu addTextFieldWithConfigurationHandler:^(UITextField* field) {
-+		field.placeholder = @"Host IPv4 address (for Join)";
-+		field.keyboardType = UIKeyboardTypeNumbersAndPunctuation;
++		field.placeholder = @"Matchmaker or friend’s address";
++		field.keyboardType = UIKeyboardTypeURL;
 +		field.autocorrectionType = UITextAutocorrectionTypeNo;
 +		field.autocapitalizationType = UITextAutocapitalizationTypeNone;
 +	}];
 +	UITextField* field = menu.textFields.firstObject;
++	[menu addAction:[UIAlertAction actionWithTitle:@"Quick Match" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
++		NSString* input = [field.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
++		NSString* settingKey = @"S3AIRMatchmaker";
++		if (!input.length)
++			input = [NSUserDefaults.standardUserDefaults stringForKey:settingKey];
++		if (!input.length)
++		{
++			NSURL* bundled = [NSBundle.mainBundle URLForResource:@"matchmaking-host" withExtension:@"txt" subdirectory:@"data"];
++			if (bundled)
++				input = [[NSString stringWithContentsOfURL:bundled encoding:NSUTF8StringEncoding error:nil]
++					stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+ 		}
+-	}
+-	
+-	//loadedSettings = NO;//TEMP code
+-	if (loadedSettings)
++		const std::string endpoint = input.UTF8String ?: "";
++		dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
++			const auto choice = resolveMatchmaker(endpoint);
++			dispatch_async(dispatch_get_main_queue(), ^{
++				if (!choice.mAddress.empty())
++					[NSUserDefaults.standardUserDefaults setObject:[NSString stringWithUTF8String:endpoint.c_str()] forKey:settingKey];
++				sCoopChoice = choice;
++			});
++		});
++	}]];
 +	[menu addAction:[UIAlertAction actionWithTitle:@"Join" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
 +		NSString* address = [field.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
 +		sCoopChoice = OnlineCoopChoice{OnlineCoopChoice::Action::JOIN, address.UTF8String ?: ""};
@@ -1118,7 +1406,7 @@ index 747226dc418f6f3ade0a40c181661f6e792bf813..1248338c6dd89b4e2ffe575ed980a448
  	GameMenuManager* mGameMenuManager = nullptr;
  	MenuBackground* mMenuBackground = nullptr;
 diff --git a/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.cpp b/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.cpp
-index 36250bfb0b5de5af9982b028ed42c407102cd67d..40487d0d1d3f943a366da4f6d09d83056c199de6 100644
+index 36250bfb0b5de5af9982b028ed42c407102cd67d..d33facfa3954fc04f297f37567a41de7d12e4d2f 100644
 --- a/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.cpp
 +++ b/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.cpp
 @@ -24,6 +24,12 @@
@@ -1152,7 +1440,7 @@ index 36250bfb0b5de5af9982b028ed42c407102cd67d..40487d0d1d3f943a366da4f6d09d8305
  	#if !defined(PLATFORM_ANDROID) && !defined(PLATFORM_IOS) && !defined(PLATFORM_WEB)
  		mMenuEntries.addEntry("EXIT",		 mainmenu::EXIT);
  	#endif
-@@ -135,6 +145,45 @@ void MainMenu::update(float timeElapsed)
+@@ -135,6 +145,59 @@ void MainMenu::update(float timeElapsed)
  	// Don't react to input during transitions
  	if (mState == State::SHOW)
  	{
@@ -1168,6 +1456,14 @@ index 36250bfb0b5de5af9982b028ed42c407102cd67d..40487d0d1d3f943a366da4f6d09d8305
 +				return;
 +
 +			SDL_Window* window = &EngineMain::instance().getSDLWindow();
++			if (choice->mAction == OnlineCoopChoice::Action::QUICK_MATCH)
++			{
++				if (choice->mAddress.empty())
++					SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Quick Match", "Enter a reachable matchmaking server hostname or IPv4 address. The default port is UDP 28841.", window);
++				else if (!netplay.openQuickMatch(SocketAddress(choice->mAddress, choice->mPort)))
++					SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Quick Match", "Could not open the network socket on this device.", window);
++				return;
++			}
 +			in_addr address{};
 +			const bool joining = choice->mAction == OnlineCoopChoice::Action::JOIN;
 +			if (joining && inet_pton(AF_INET, choice->mAddress.c_str(), &address) != 1)
@@ -1185,8 +1481,14 @@ index 36250bfb0b5de5af9982b028ed42c407102cd67d..40487d0d1d3f943a366da4f6d09d8305
 +			const auto& keys = InputManager::instance().getController(0);
 +			if (netplay.directCoopEnded())
 +			{
++				const auto match = netplay.getMatchState();
++				const char* message = "Could not join. Check the host address, network access, and game build.";
++				if (netplay.hasMatchPeer())
++					message = "Found a player, but could not connect directly. Try again or try a different network.";
++				else if (match != NetplayManager::MatchState::NONE)
++					message = "No match was made. Check the matchmaking server and try again.";
 +				netplay.closeConnections();
-+				SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Online co-op", "Could not join. Check the host address, network access, and game build.", &EngineMain::instance().getSDLWindow());
++				SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Online co-op", message, &EngineMain::instance().getSDLWindow());
 +			}
 +			else if (keys.B.justPressed() || keys.Back.justPressed())
 +			{
@@ -1198,7 +1500,7 @@ index 36250bfb0b5de5af9982b028ed42c407102cd67d..40487d0d1d3f943a366da4f6d09d8305
  		// Update menu entries
  		const GameMenuEntries::UpdateResult result = mMenuEntries.update();
  		if (result != GameMenuEntries::UpdateResult::NONE)
-@@ -175,6 +224,21 @@ void MainMenu::update(float timeElapsed)
+@@ -175,6 +238,21 @@ void MainMenu::update(float timeElapsed)
  						openMods();
  						break;
  
@@ -1220,14 +1522,22 @@ index 36250bfb0b5de5af9982b028ed42c407102cd67d..40487d0d1d3f943a366da4f6d09d8305
  					case mainmenu::EXIT:
  						exitGame();
  						break;
-@@ -276,6 +340,16 @@ void MainMenu::render()
+@@ -276,6 +354,24 @@ void MainMenu::render()
  		}
  	}
  
 +#ifdef PLATFORM_IOS
 +	if (NetplayManager::instance().isDirectCoop())
 +	{
-+		const char* status = NetplayManager::instance().getNetplayHost() != nullptr ? "Waiting for Tails (UDP 28840)" : "Connecting to host...";
++		NetplayManager& netplay = NetplayManager::instance();
++		const char* status = netplay.getNetplayHost() != nullptr ? "Waiting for Tails (UDP 28840)" : "Connecting to host...";
++		switch (netplay.getMatchState())
++		{
++			case NetplayManager::MatchState::CONNECTING: status = "Contacting matchmaker..."; break;
++			case NetplayManager::MatchState::SEARCHING: status = "Searching for a player..."; break;
++			case NetplayManager::MatchState::MATCHED: status = "Connecting to player..."; break;
++			default: break;
++		}
 +		drawer.drawRect(Recti(78, 72, 244, 54), Color(0.05f, 0.12f, 0.25f, 0.95f));
 +		drawer.printText(global::mOxyfontRegular, Recti(78, 81, 244, 12), status, 5);
 +		drawer.printText(global::mOxyfontSmall, Recti(78, 104, 244, 12), "Press B to cancel", 5);
@@ -1238,10 +1548,10 @@ index 36250bfb0b5de5af9982b028ed42c407102cd67d..40487d0d1d3f943a366da4f6d09d8305
  	{
  		// Make place for FPS display if it's shown
 diff --git a/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.h b/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.h
-index f3d3e05443e27896d0c5fef046658e45533d5093..41b883e1c3539c5a902164e4101768899bb06aa4 100644
+index f3d3e05443e27896d0c5fef046658e45533d5093..0bee50eb32b386b7df0d39488afdc0fba0c7177b 100644
 --- a/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.h
 +++ b/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.h
-@@ -12,6 +12,19 @@
+@@ -12,6 +12,20 @@
  
  class MenuBackground;
  
@@ -1250,9 +1560,10 @@ index f3d3e05443e27896d0c5fef046658e45533d5093..41b883e1c3539c5a902164e410176889
 +
 +struct OnlineCoopChoice
 +{
-+	enum class Action { CANCEL, HOST, JOIN };
++	enum class Action { CANCEL, HOST, JOIN, QUICK_MATCH };
 +	Action mAction;
 +	std::string mAddress;
++	uint16 mPort = 0;
 +};
 +bool openOnlineCoopDialog(SDL_Window& window);
 +std::optional<OnlineCoopChoice> takeOnlineCoopChoice();
@@ -1261,7 +1572,7 @@ index f3d3e05443e27896d0c5fef046658e45533d5093..41b883e1c3539c5a902164e410176889
  
  class MainMenu : public GameMenuBase
  {
-@@ -58,5 +71,8 @@ private:
+@@ -58,5 +72,8 @@ private:
  	MenuBackground* mMenuBackground = nullptr;
  	GameMenuEntries mMenuEntries;
  

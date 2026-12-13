@@ -4,7 +4,13 @@
 
 # Sonic 3 A.I.R. for iOS
 
-This port builds Sonic 3 A.I.R. for arm64 iPhones and iPads and adds direct online co-op for two players. It applies the [iOS patch](patches/ios-online-coop.patch) to a pinned [upstream Sonic 3 A.I.R. revision](https://github.com/Eukaryot/sonic3air/tree/e2891d639a31daaee2381102b18c8c9964ef3f10). The IPA does not include a ROM.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:4de152fcab4b51a05c9bf4c33abbff75df9bcaeb587283dad1fb4247fa33735c -->
+
+This port builds Sonic 3 A.I.R. for arm64 iPhones and iPads and adds two-player online co-op with Quick Match and direct connections. It applies the [iOS patch](patches/ios-online-coop.patch) to a pinned [upstream Sonic 3 A.I.R. revision](https://github.com/Eukaryot/sonic3air/tree/e2891d639a31daaee2381102b18c8c9964ef3f10). The IPA does not include a ROM.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Install and play
 
@@ -12,13 +18,34 @@ This port builds Sonic 3 A.I.R. for arm64 iPhones and iPads and adds direct onli
 2. Sign and install the IPA using your iOS sideloading tool. On a Mac you can also configure your development team and bundle identifier in Xcode, then run the iOS target on your connected device.
 3. Launch the app once. In **Files → On My iPhone / On My iPad → Sonic 3 AIR**, place your own compatible **Sonic_Knuckles_wSonic3.bin** ROM. Close and reopen the app.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:6f393d3b18a46828735106900872f872385d13545c8b47b019fa859c34e4de85 -->
+
 ## Play together
 
-- On both devices, launch the same IPA build with the same ROM. Disable developer mode and all active mods.
-- The first player selects **Online Co-op → Host** and shares their reachable IPv4 address. They play as Sonic.
-- The second player selects **Online Co-op**, enters that address, and taps **Join**. They play as Tails. The game starts both players in Angel Island Act 1 without loading save slots.
-- On the same Wi-Fi, allow Local Network access when iOS asks. Across networks, use an existing private VPN or other trusted network route to the host on **UDP 28840**. The game does not supply matchmaking, a relay, or automatic NAT traversal.
-- Press **B** to cancel while waiting. Press **Start** during play to leave the session.
+On both devices, use the same IPA and compatible ROM. Disable developer mode and active mods.
+
+- **Quick Match:** Open **Online Co-op**, enter the public matchmaker hostname or IPv4 address, and tap **Quick Match**. The app remembers the address. When someone using the same build queues on that matchmaker, the app connects the devices directly. The player who queued first plays Sonic, and the other plays Tails. The match starts in Angel Island Act 1.
+- **Direct co-op:** One player taps **Host** and shares a reachable IPv4 address. The other enters it and taps **Join**. Direct hosting listens on UDP 28840. On the same Wi-Fi, allow Local Network access when iOS asks.
+- Press **B** to cancel while waiting or **Start** to leave during play.
+
+### Put a Quick Match queue online
+
+The IPA has no built-in public matchmaker. Put the included service on a host that can receive public IPv4 traffic on **UDP 28841**, and share its hostname with the players:
+
+```bash
+python3 matchmaking/matchmaker.py
+# Or run in Docker:
+docker build -t sonic3air-matchmaker matchmaking
+docker run --rm -p 28841:28841/udp sonic3air-matchmaker
+```
+
+Players may enter `hostname:port` to use a different UDP port. A custom build can preset the address by putting it in `Oxygen/sonic3air/build/_xcode/data/matchmaking-host.txt` before archiving. In GitHub Actions, use the repository variable `SONIC_MATCHMAKER` for the same setting.
+
+The service introduces the two peers by exchanging their observed IPv4 addresses and UDP ports. Both games then try to open a direct connection; no gameplay travels through the matchmaker. Restrictive NATs or firewalls can prevent the direct connection. Try a different network or use direct host/join with a reachable endpoint. The matchmaker stores the queue in memory and does not require accounts.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Build the IPA
 
