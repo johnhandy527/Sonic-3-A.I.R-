@@ -51,9 +51,15 @@ The service introduces the two peers by exchanging their observed IPv4 addresses
 
 <!-- coderabbit-ai-generated-section:v1:e3d496ec2f9808569078b3d4ffd9893225650185d7c9cac5b88608819291b704 -->
 
-## Landscape and Time Attack
+<!-- coderabbit-ai-generated:v1 -->
 
-The iPhone and iPad app supports both landscape orientations.
+<!-- coderabbit-ai-generated-section:v1:011894e1bf625d3d87111bd7e43f279006be7adfaefc5961e159ed9b273f19d2 -->
+
+## Orientation, controllers, and Time Attack
+
+The iPhone and iPad app supports portrait and landscape. Pair a compatible Bluetooth controller in iOS Settings, then use its directional pad or left stick and buttons in the game. On-screen controls remain available and can be adjusted in the game settings.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 

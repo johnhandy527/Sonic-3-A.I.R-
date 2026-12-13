@@ -726,7 +726,7 @@ index 5421b198be8c789f746841f712d911a15a6e4b8b..bb035e22f57e82254a833a8533ec4cb4
  private:
  	bool receiveInternal(ReceiveResult& outReceiveResult);
 diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air.xcodeproj/project.pbxproj b/Oxygen/sonic3air/build/_xcode/sonic3air.xcodeproj/project.pbxproj
-index 72ded401a6becc9badf0083de91efe88831ed57e..501c0fc33fae21067831f71f4bd3fe229727f223 100644
+index 72ded40..ba6ff4d 100644
 --- a/Oxygen/sonic3air/build/_xcode/sonic3air.xcodeproj/project.pbxproj
 +++ b/Oxygen/sonic3air/build/_xcode/sonic3air.xcodeproj/project.pbxproj
 @@ -468,9 +468,6 @@
@@ -1037,33 +1037,37 @@ index 72ded401a6becc9badf0083de91efe88831ed57e..501c0fc33fae21067831f71f4bd3fe22
  				9EB069B8248088B20080AC49 /* Preprocessor.cpp in Sources */,
  				9EBAFBFE2980DF01004F13AA /* CommandForwarder.cpp in Sources */,
  				9EB06A4F24808B2B0080AC49 /* ym2612.cpp in Sources */,
-@@ -6258,8 +6343,8 @@
+@@ -6257,7 +6342,7 @@
+ 				INFOPLIST_KEY_UILaunchStoryboardName = LaunchScreen;
  				INFOPLIST_KEY_UIMainStoryboardFile = Main;
  				INFOPLIST_KEY_UIRequiresFullScreen = YES;
- 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
--				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
--				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+-				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
++				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+ 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+ 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
  				INFOPLIST_KEY_UISupportsDocumentBrowser = YES;
- 				IPHONEOS_DEPLOYMENT_TARGET = 13.0;
- 				LD_RUNPATH_SEARCH_PATHS = (
-@@ -6316,8 +6401,8 @@
+@@ -6315,7 +6400,7 @@
+ 				INFOPLIST_KEY_UILaunchStoryboardName = LaunchScreen;
  				INFOPLIST_KEY_UIMainStoryboardFile = Main;
  				INFOPLIST_KEY_UIRequiresFullScreen = YES;
- 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
--				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
--				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+-				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
++				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+ 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+ 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
  				INFOPLIST_KEY_UISupportsDocumentBrowser = YES;
- 				IPHONEOS_DEPLOYMENT_TARGET = 13.0;
- 				LD_RUNPATH_SEARCH_PATHS = (
 diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/Info.plist b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/Info.plist
-index a2dd29df12a5a3901b2f1e780927ce6c7f41ab8a..ea79e0757dcbc41680cd8e7622ea535fc30651d0 100644
+index a2dd29d..e94f378 100644
 --- a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/Info.plist
 +++ b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/Info.plist
-@@ -20,6 +20,8 @@
+@@ -4,6 +4,7 @@
+ <dict>
+ 	<key>UISupportedInterfaceOrientations</key>
+ 	<array>
++		<string>UIInterfaceOrientationPortrait</string>
+ 		<string>UIInterfaceOrientationLandscapeLeft</string>
+ 		<string>UIInterfaceOrientationLandscapeRight</string>
+ 	</array>
+@@ -20,6 +21,8 @@
  	</array>
  	<key>GCSupportsControllerUserInteraction</key>
  	<true/>
@@ -1073,10 +1077,10 @@ index a2dd29df12a5a3901b2f1e780927ce6c7f41ab8a..ea79e0757dcbc41680cd8e7622ea535f
  	<true/>
  </dict>
 diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm
-index 4466dd803612364a7b794410154326b3de2eeda0..9aacdd72861b4aeacfa84d83c19f8ab21e91248d 100644
+index 4466dd8..12f2840 100644
 --- a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm
 +++ b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm
-@@ -1,111 +1,156 @@
+@@ -1,111 +1,157 @@
 -//
 -//  main.m
 -//  sonic3air-ios
@@ -1245,7 +1249,8 @@ index 4466dd803612364a7b794410154326b3de2eeda0..9aacdd72861b4aeacfa84d83c19f8ab2
 -		
 -		try
 +		EngineMain::earlySetup();
-+		SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
++		SDL_SetHint(SDL_HINT_ORIENTATIONS, "Portrait PortraitUpsideDown LandscapeLeft LandscapeRight");
++		SDL_SetHint(SDL_HINT_ACCELEREROMETER_AS_JOYSTICK, "0");
 +		GameArgumentsReader arguments;
 +		arguments.read(argc, argv);
 +		EngineDelegate delegate;
@@ -2115,3 +2120,92 @@ index 1ecfcd8163528a833cadf3b67a6b64f5ccb67dfa..7d4d975bd9536dbdd0e7fc192de56dbf
  	std::vector<int> mBetterTimes;
  	std::vector<int> mWorseTimes;
  };
+diff --git a/Oxygen/lemonscript/source/lemon/compiler/frontend/TokenProcessing.cpp b/Oxygen/lemonscript/source/lemon/compiler/frontend/TokenProcessing.cpp
+index d65bee0..c1f0b72 100644
+--- a/Oxygen/lemonscript/source/lemon/compiler/frontend/TokenProcessing.cpp
++++ b/Oxygen/lemonscript/source/lemon/compiler/frontend/TokenProcessing.cpp
+@@ -1209,8 +1209,9 @@ namespace lemon
+ 					// Move parenthesis content to the output token pointer, so it will replace the parenthesis itself
+ 					TokenPtr<StatementToken> tempContentPtr;
+ 					tempContentPtr = pt.mContent[0].as<StatementToken>();	// This intermediate step is needed to avoid reference count reaching 0 in between
+-					outTokenPtr = tempContentPtr;
++					// Replacing the output can destroy pt; clear its contents first.
+ 					pt.mContent.clear();
++					outTokenPtr = tempContentPtr;
+ 					return true;
+ 				}
+ 				break;
+diff --git a/Oxygen/oxygenengine/source/oxygen/application/Application.cpp b/Oxygen/oxygenengine/source/oxygen/application/Application.cpp
+index 2585514..1f65295 100644
+--- a/Oxygen/oxygenengine/source/oxygen/application/Application.cpp
++++ b/Oxygen/oxygenengine/source/oxygen/application/Application.cpp
+@@ -250,20 +250,28 @@ void Application::sdlEvent(const SDL_Event& ev)
+ 		case SDL_JOYDEVICEADDED:
+ 		{
+ 			if (SDL_GetTicks() > 5000)
+-			{
+ 				LogDisplay::instance().setLogDisplay("New game controller found");
++#if defined(PLATFORM_IOS)
++			// Controllers can connect while the application is starting.
++			InputManager::instance().rescanRealDevices();
++#else
++			if (SDL_GetTicks() > 5000)
+ 				InputManager::instance().rescanRealDevices();
+-			}
++#endif
+ 			break;
+ 		}
+ 
+ 		case SDL_JOYDEVICEREMOVED:
+ 		{
+ 			if (SDL_GetTicks() > 5000)
+-			{
+ 				LogDisplay::instance().setLogDisplay("Game controller was disconnected");
++#if defined(PLATFORM_IOS)
++			// Controllers can connect while the application is starting.
++			InputManager::instance().rescanRealDevices();
++#else
++			if (SDL_GetTicks() > 5000)
+ 				InputManager::instance().rescanRealDevices();
+-			}
++#endif
+ 			break;
+ 		}
+ 	}
+diff --git a/Oxygen/oxygenengine/source/oxygen/application/input/InputManager.cpp b/Oxygen/oxygenengine/source/oxygen/application/input/InputManager.cpp
+index 95ff9d2..6448d9f 100644
+--- a/Oxygen/oxygenengine/source/oxygen/application/input/InputManager.cpp
++++ b/Oxygen/oxygenengine/source/oxygen/application/input/InputManager.cpp
+@@ -412,7 +412,13 @@ InputManager::InputManager()
+ void InputManager::startup()
+ {
+ 	// Initialize gamepad
++#ifdef PLATFORM_IOS
++	// SDL initializes the joystick subsystem as part of controller support.
++	if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0)
++		SDL_InitSubSystem(SDL_INIT_JOYSTICK);
++#else
+ 	SDL_InitSubSystem(SDL_INIT_JOYSTICK);
++#endif
+ 	rescanRealDevices();
+ }
+ 
+diff --git a/Oxygen/oxygenengine/source/oxygen/application/overlays/TouchControlsOverlay.cpp b/Oxygen/oxygenengine/source/oxygen/application/overlays/TouchControlsOverlay.cpp
+index fe41447..46853ab 100644
+--- a/Oxygen/oxygenengine/source/oxygen/application/overlays/TouchControlsOverlay.cpp
++++ b/Oxygen/oxygenengine/source/oxygen/application/overlays/TouchControlsOverlay.cpp
+@@ -60,6 +60,14 @@ void TouchControlsOverlay::buildTouchControls()
+ 	const Rectf letterBoxRect = RenderUtils::getLetterBoxRect(FTX::screenRect(), 16.0f / 9.0f);
+ 	mScreenCenter.set((float)FTX::screenWidth() / 2.0f, (float)FTX::screenHeight() / 2.0f);
+ 	mScreenScale.set(letterBoxRect.height / 2.0f, letterBoxRect.height / 2.0f);
++#if defined(PLATFORM_IOS)
++	if (FTX::screenHeight() > FTX::screenWidth())
++	{
++		// Use the space below the letterboxed game for portrait touch controls.
++		mScreenCenter.y = (letterBoxRect.y + letterBoxRect.height + FTX::screenHeight()) / 2.0f - 0.25f * mScreenScale.y;
++		mScreenCenter.y = std::min(mScreenCenter.y, (float)FTX::screenHeight() - 1.15f * mScreenScale.y);
++	}
++#endif
+ 
+ 	InputManager::ControllerScheme& controller = mInputManager->accessController(0);
+ 	Configuration& config = Configuration::instance();
