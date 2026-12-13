@@ -36,7 +36,7 @@ xcodebuild archive \
 
 app="$staging/Sonic3AIR.xcarchive/Products/Applications/sonic3air-ios.app"
 executable="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Info.plist")"
-xcrun lipo -verify_arch arm64 "$app/$executable"
+xcrun lipo "$app/$executable" -verify_arch arm64
 xcrun vtool -show-build "$app/$executable" | grep -E 'platform[[:space:]]+IOS[[:space:]]*$'
 for file in enginedata.bin gamedata.bin audiodata.bin scripts/main.lemon; do
   test -s "$app/data/$file"
