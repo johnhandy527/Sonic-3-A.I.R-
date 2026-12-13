@@ -70,7 +70,13 @@ To import a compatible replay, place it in the same folder using the game's repl
 | Tails | `zone01_aiz1_tails.s3rec` |
 | Knuckles | `zone01_aiz1_knuckles.s3rec` |
 
-Time Attack shows the ghost's target time when a replay matches the selected act and category. With **Time Attack Ghosts** enabled in Options, one ghost slot is used for the Staff Ghost. The results screen compares your time with its target separately from personal records.
+Time Attack shows the ghost's target time when a replay matches the selected act and category. <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:8c1fa27122fb6d78364402d7945dde6b6e21ad5590f4d72527e38a492616fe79 -->
+
+With **Time Attack Ghosts** enabled in Options, one ghost slot is used for the red Staff Ghost.
+
+<!-- /coderabbit-ai-generated:v1 --> The results screen compares your time with its target separately from personal records.
 
 <!-- /coderabbit-ai-generated:v1 -->
 

@@ -648,6 +648,61 @@ index 6eb22066ed4d214c4d840f27bf54783f4dd74102..e50a9bec17b1031bb817c9c585ce2b09
  // Sent from host to clients
  struct StartGamePacket : public highlevel::PacketBase
  {
+diff --git a/Oxygen/oxygenengine/source/oxygen/rendering/parts/SpriteManager.cpp b/Oxygen/oxygenengine/source/oxygen/rendering/parts/SpriteManager.cpp
+index 6d37d0b0c48fb3a397874c06650cf8dc31e1fd67..abc33b17f7dce6ff632e047e41b5cf3bec81a64c 100644
+--- a/Oxygen/oxygenengine/source/oxygen/rendering/parts/SpriteManager.cpp
++++ b/Oxygen/oxygenengine/source/oxygen/rendering/parts/SpriteManager.cpp
+@@ -122,7 +122,7 @@ void SpriteManager::drawVdpSprite(const Vec2i& position, uint8 encodedSize, uint
+ 	checkSpriteTag(sprite);
+ }
+ 
+-void SpriteManager::drawCustomSprite(uint64 key, const Vec2i& position, uint16 atex, uint8 flags, uint16 renderQueue, const Color& tintColor, float angle, float scale)
++void SpriteManager::drawCustomSprite(uint64 key, const Vec2i& position, uint16 atex, uint8 flags, uint16 renderQueue, const Color& tintColor, float angle, float scale, const Color& addedColor)
+ {
+ 	// Rotation
+ 	Transform2D transformation;
+@@ -137,7 +137,7 @@ void SpriteManager::drawCustomSprite(uint64 key, const Vec2i& position, uint16 a
+ 		transformation.applyScale(scale);
+ 	}
+ 
+-	drawCustomSpriteWithTransform(key, position, atex, flags, renderQueue, tintColor, transformation);
++	drawCustomSpriteWithTransform(key, position, atex, flags, renderQueue, tintColor, transformation, addedColor);
+ }
+ 
+ void SpriteManager::drawCustomSprite(uint64 key, const Vec2i& position, uint16 atex, uint8 flags, uint16 renderQueue, const Color& tintColor, float angle, Vec2f scale)
+@@ -147,7 +147,7 @@ void SpriteManager::drawCustomSprite(uint64 key, const Vec2i& position, uint16 a
+ 	drawCustomSpriteWithTransform(key, position, atex, flags, renderQueue, tintColor, transformation);
+ }
+ 
+-void SpriteManager::drawCustomSpriteWithTransform(uint64 key, const Vec2i& position, uint16 atex, uint8 flags, uint16 renderQueue, const Color& tintColor, const Transform2D& transformation)
++void SpriteManager::drawCustomSpriteWithTransform(uint64 key, const Vec2i& position, uint16 atex, uint8 flags, uint16 renderQueue, const Color& tintColor, const Transform2D& transformation, const Color& addedColor)
+ {
+ 	// Flags:
+ 	//  - 0x01 = Flip X
+@@ -171,6 +171,7 @@ void SpriteManager::drawCustomSpriteWithTransform(uint64 key, const Vec2i& posit
+ 	sprite.mPosition = position;
+ 	sprite.mTransformation = transformation;
+ 	sprite.mTintColor = tintColor;
++	sprite.mAddedColor = addedColor;
+ 
+ 	sprite.mPriorityFlag = (flags & 0x40) != 0;
+ 	sprite.mBlendMode = (flags & 0x10) ? BlendMode::OPAQUE : BlendMode::ALPHA;
+diff --git a/Oxygen/oxygenengine/source/oxygen/rendering/parts/SpriteManager.h b/Oxygen/oxygenengine/source/oxygen/rendering/parts/SpriteManager.h
+index f69bbe8380c56fa9857bac6a6194a246835c60d2..69f8b3a180a74ae9815b4fa34f3c897280c68476 100644
+--- a/Oxygen/oxygenengine/source/oxygen/rendering/parts/SpriteManager.h
++++ b/Oxygen/oxygenengine/source/oxygen/rendering/parts/SpriteManager.h
+@@ -60,9 +60,9 @@ public:
+ 	void setCurrentLifetimeContext(RenderItem::LifetimeContext lifetimeContext);
+ 
+ 	void drawVdpSprite(const Vec2i& position, uint8 encodedSize, uint16 patternIndex, uint16 renderQueue, const Color& tintColor = Color::WHITE, const Color& addedColor = Color::TRANSPARENT);
+-	void drawCustomSprite(uint64 key, const Vec2i& position, uint16 atex, uint8 flags, uint16 renderQueue, const Color& tintColor = Color::WHITE, float angle = 0.0f, float scale = 1.0f);
++	void drawCustomSprite(uint64 key, const Vec2i& position, uint16 atex, uint8 flags, uint16 renderQueue, const Color& tintColor = Color::WHITE, float angle = 0.0f, float scale = 1.0f, const Color& addedColor = Color::TRANSPARENT);
+ 	void drawCustomSprite(uint64 key, const Vec2i& position, uint16 atex, uint8 flags, uint16 renderQueue, const Color& tintColor, float angle, Vec2f scale);
+-	void drawCustomSpriteWithTransform(uint64 key, const Vec2i& position, uint16 atex, uint8 flags, uint16 renderQueue, const Color& tintColor, const Transform2D& transformation);
++	void drawCustomSpriteWithTransform(uint64 key, const Vec2i& position, uint16 atex, uint8 flags, uint16 renderQueue, const Color& tintColor, const Transform2D& transformation, const Color& addedColor = Color::TRANSPARENT);
+ 	void addSpriteMask(const Vec2i& position, const Vec2i& size, uint16 renderQueue, bool priorityFlag, Space space);
+ 
+ 	void addRectangle(const Recti& rect, const Color& color, uint16 renderQueue, Space space, bool useGlobalComponentTint);
 diff --git a/Oxygen/oxygenengine/source/oxygen_netcore/network/Sockets.h b/Oxygen/oxygenengine/source/oxygen_netcore/network/Sockets.h
 index 5421b198be8c789f746841f712d911a15a6e4b8b..bb035e22f57e82254a833a8533ec4cb47d169504 100644
 --- a/Oxygen/oxygenengine/source/oxygen_netcore/network/Sockets.h
@@ -1339,7 +1394,7 @@ index def5b915954522496ced75a3298be0c1e5059041..a96837361e73d8874cab8a5cb019d712
  	}
  }
 diff --git a/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp b/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp
-index 757ccf9323e94bad2b0cabad0711d36cf0629dac..ffe3462aeb036a29bad7ab1f4257c35e886c3af3 100644
+index 757ccf9323e94bad2b0cabad0711d36cf0629dac..675f939493dfff8a4298fb2e808c833887124727 100644
 --- a/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp
 +++ b/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp
 @@ -19,6 +19,8 @@
@@ -1471,17 +1526,19 @@ index 757ccf9323e94bad2b0cabad0711d36cf0629dac..ffe3462aeb036a29bad7ab1f4257c35e
  		for (const Recording& recording : mCurrentPlaybacks)
  		{
  			updatePlayback(recording, frameNumber);
-@@ -378,7 +461,8 @@ void PlayerRecorder::updatePlayback(const Recording& recording, uint16 frameNumb
+@@ -378,7 +461,10 @@ void PlayerRecorder::updatePlayback(const Recording& recording, uint16 frameNumb
  
  	const uint8 character = (recording.mCategory >> 4) - 1;
  	const Vec2i velocity = (frameNumber > 0) ? (frame.mPosition - recording.mFrames[frameNumber-1].mPosition) : Vec2i(0, 1);
 -	s3air::drawPlayerSprite(emulatorInterface, character, Vec2i(px, py), velocity, frame.mSprite, frame.mFlags & 0x43, frame.mRotation, Color(1.5f, 1.5f, 1.5f, 0.65f), &frameNumber, Color(1.5f, 1.5f, 1.5f, 0.65f), 0x99990000 + recording.mIndex * 0x10);
-+	const Color tint = recording.mIsStaffGhost ? Color(0.6f, 1.25f, 1.5f, 0.75f) : Color(1.5f, 1.5f, 1.5f, 0.65f);
-+	s3air::drawPlayerSprite(emulatorInterface, character, Vec2i(px, py), velocity, frame.mSprite, frame.mFlags & 0x43, frame.mRotation, tint, &frameNumber, tint, 0x99990000 + recording.mIndex * 0x10);
++	// Add red as well as tinting so blue pixels on Sonic's sprite still show red.
++	const Color tint = recording.mIsStaffGhost ? Color(0.45f, 0.10f, 0.10f, 0.75f) : Color(1.5f, 1.5f, 1.5f, 0.65f);
++	const Color added = recording.mIsStaffGhost ? Color(0.55f, 0.015f, 0.015f, 0.0f) : Color::TRANSPARENT;
++	s3air::drawPlayerSprite(emulatorInterface, character, Vec2i(px, py), velocity, frame.mSprite, frame.mFlags & 0x43, frame.mRotation, tint, &frameNumber, tint, 0x99990000 + recording.mIndex * 0x10, added);
  }
  
  bool PlayerRecorder::serializeRecording(VectorBinarySerializer& serializer, Recording& recording)
-@@ -408,6 +492,8 @@ bool PlayerRecorder::serializeRecording(VectorBinarySerializer& serializer, Reco
+@@ -408,6 +494,8 @@ bool PlayerRecorder::serializeRecording(VectorBinarySerializer& serializer, Reco
  	if (formatVersion >= 0x0106)
  	{
  		serializer.serializeArraySize(recording.mSettings);
@@ -1490,7 +1547,7 @@ index 757ccf9323e94bad2b0cabad0711d36cf0629dac..ffe3462aeb036a29bad7ab1f4257c35e
  		for (auto& pair : recording.mSettings)
  		{
  			serializer.serialize(pair.first);
-@@ -423,6 +509,8 @@ bool PlayerRecorder::serializeRecording(VectorBinarySerializer& serializer, Reco
+@@ -423,6 +511,8 @@ bool PlayerRecorder::serializeRecording(VectorBinarySerializer& serializer, Reco
  	// Meta data
  	serializer & recording.mZoneAndAct;
  	serializer & recording.mCategory;
@@ -1499,7 +1556,7 @@ index 757ccf9323e94bad2b0cabad0711d36cf0629dac..ffe3462aeb036a29bad7ab1f4257c35e
  
  	if (formatVersion < 0x0104)
  	{
-@@ -433,7 +521,11 @@ bool PlayerRecorder::serializeRecording(VectorBinarySerializer& serializer, Reco
+@@ -433,7 +523,11 @@ bool PlayerRecorder::serializeRecording(VectorBinarySerializer& serializer, Reco
  	// Number of frames
  	if (serializer.isReading())
  	{
@@ -1512,7 +1569,7 @@ index 757ccf9323e94bad2b0cabad0711d36cf0629dac..ffe3462aeb036a29bad7ab1f4257c35e
  		recording.mTime = (uint32)recording.mFrames.size();
  	}
  	else
-@@ -460,5 +552,5 @@ bool PlayerRecorder::serializeRecording(VectorBinarySerializer& serializer, Reco
+@@ -460,5 +554,5 @@ bool PlayerRecorder::serializeRecording(VectorBinarySerializer& serializer, Reco
  		serializer & frame.mFlags;
  	}
  
@@ -1570,6 +1627,64 @@ index a0a4bc7a58e1f46631fdbb01c79c6c0d6941d76f..a993fbd5c531d7b84e79c44fae2d63f5
  	std::vector<Recording> mCurrentPlaybacks;
 +	std::optional<Recording> mStaffGhost;
  };
+diff --git a/Oxygen/sonic3air/source/sonic3air/helper/GameUtils.cpp b/Oxygen/sonic3air/source/sonic3air/helper/GameUtils.cpp
+index f28ea4cbab1b570c5e2e299237104c3e19d3c2bc..06eaa184f079bed4c531b37595eaaecb8e618733 100644
+--- a/Oxygen/sonic3air/source/sonic3air/helper/GameUtils.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/helper/GameUtils.cpp
+@@ -49,7 +49,7 @@ namespace s3air
+ 		}
+ 	}
+ 
+-	void drawPlayerSprite(EmulatorInterface& emulatorInterface, uint8 characterIndex, const Vec2i& position, float moveDirectionRadians, uint16 animationSprite, uint8 flags, uint8 rotation, Color color, const uint16* globalFrameNumber, Color offscreenColor, uint64 spriteTagBaseValue)
++	void drawPlayerSprite(EmulatorInterface& emulatorInterface, uint8 characterIndex, const Vec2i& position, float moveDirectionRadians, uint16 animationSprite, uint8 flags, uint8 rotation, Color color, const uint16* globalFrameNumber, Color offscreenColor, uint64 spriteTagBaseValue, const Color& addedColor)
+ 	{
+ 		const uint8 atex = 0x40 + characterIndex * 0x20;
+ 		int px = position.x;
+@@ -162,9 +162,9 @@ namespace s3air
+ 			{
+ 				spriteManager.setSpriteTagWithPosition(spriteTagBaseValue + 1, renderPos);
+ 				if (showAtBorder)
+-					spriteManager.drawCustomSprite(key, renderPos, atex, flags | 0x40, 0xe000, color, angle, 0.4f);
++					spriteManager.drawCustomSprite(key, renderPos, atex, flags | 0x40, 0xe000, color, angle, 0.4f, addedColor);
+ 				else
+-					spriteManager.drawCustomSprite(key, renderPos, atex, flags, 0x9eff, color, angle);
++					spriteManager.drawCustomSprite(key, renderPos, atex, flags, 0x9eff, color, angle, 1.0f, addedColor);
+ 			}
+ 		}
+ 
+@@ -173,15 +173,15 @@ namespace s3air
+ 		{
+ 			spriteManager.setSpriteTagWithPosition(spriteTagBaseValue, renderPos);
+ 			if (showAtBorder)
+-				spriteManager.drawCustomSprite(key, renderPos, atex, flags | 0x40, 0xe000, color, 0.0f, 0.4f);
++				spriteManager.drawCustomSprite(key, renderPos, atex, flags | 0x40, 0xe000, color, 0.0f, 0.4f, addedColor);
+ 			else
+-				spriteManager.drawCustomSprite(key, renderPos, atex, flags, 0x9eff, color);
++				spriteManager.drawCustomSprite(key, renderPos, atex, flags, 0x9eff, color, 0.0f, 1.0f, addedColor);
+ 		}
+ 	}
+ 
+-	void drawPlayerSprite(EmulatorInterface& emulatorInterface, uint8 characterIndex, const Vec2i& position, const Vec2i& velocity, uint16 animationSprite, uint8 flags, uint8 rotation, Color color, const uint16* globalFrameNumber, Color offscreenColor, uint64 spriteTagBaseValue)
++	void drawPlayerSprite(EmulatorInterface& emulatorInterface, uint8 characterIndex, const Vec2i& position, const Vec2i& velocity, uint16 animationSprite, uint8 flags, uint8 rotation, Color color, const uint16* globalFrameNumber, Color offscreenColor, uint64 spriteTagBaseValue, const Color& addedColor)
+ 	{
+-		drawPlayerSprite(emulatorInterface, characterIndex, position, std::atan2((float)velocity.y, (float)velocity.x), animationSprite, flags, rotation, color, globalFrameNumber, offscreenColor, spriteTagBaseValue);
++		drawPlayerSprite(emulatorInterface, characterIndex, position, std::atan2((float)velocity.y, (float)velocity.x), animationSprite, flags, rotation, color, globalFrameNumber, offscreenColor, spriteTagBaseValue, addedColor);
+ 	}
+ 
+ }
+diff --git a/Oxygen/sonic3air/source/sonic3air/helper/GameUtils.h b/Oxygen/sonic3air/source/sonic3air/helper/GameUtils.h
+index af82c763a37392202d02d4c663dfe532959713b8..fc4a879e232e63d7d925b9cb50701769b751969b 100644
+--- a/Oxygen/sonic3air/source/sonic3air/helper/GameUtils.h
++++ b/Oxygen/sonic3air/source/sonic3air/helper/GameUtils.h
+@@ -17,6 +17,6 @@ namespace s3air
+ {
+ 	void changePlanePatternRectAtex(EmulatorInterface& emulatorInterface, uint16 px, uint16 py, uint16 width, uint16 height, uint8 planeIndex, uint8 atex);
+ 
+-	void drawPlayerSprite(EmulatorInterface& emulatorInterface, uint8 characterIndex, const Vec2i& position, float moveDirectionRadians, uint16 animationSprite, uint8 flags, uint8 rotation, Color color, const uint16* globalFrameNumber = nullptr, Color offscreenColor = Color::TRANSPARENT, uint64 spriteTagBaseValue = 0);
+-	void drawPlayerSprite(EmulatorInterface& emulatorInterface, uint8 characterIndex, const Vec2i& position, const Vec2i& velocity, uint16 animationSprite, uint8 flags, uint8 rotation, Color color, const uint16* globalFrameNumber = nullptr, Color offscreenColor = Color::TRANSPARENT, uint64 spriteTagBaseValue = 0);
++	void drawPlayerSprite(EmulatorInterface& emulatorInterface, uint8 characterIndex, const Vec2i& position, float moveDirectionRadians, uint16 animationSprite, uint8 flags, uint8 rotation, Color color, const uint16* globalFrameNumber = nullptr, Color offscreenColor = Color::TRANSPARENT, uint64 spriteTagBaseValue = 0, const Color& addedColor = Color::TRANSPARENT);
++	void drawPlayerSprite(EmulatorInterface& emulatorInterface, uint8 characterIndex, const Vec2i& position, const Vec2i& velocity, uint16 animationSprite, uint8 flags, uint8 rotation, Color color, const uint16* globalFrameNumber = nullptr, Color offscreenColor = Color::TRANSPARENT, uint64 spriteTagBaseValue = 0, const Color& addedColor = Color::TRANSPARENT);
+ }
 diff --git a/Oxygen/sonic3air/source/sonic3air/menu/GameApp.cpp b/Oxygen/sonic3air/source/sonic3air/menu/GameApp.cpp
 index 7f757304039f5e35cc1f2bb3c1f0778fd28a7a0e..60ac6abc9fe3c4cbbe69b288f0268d294677b84d 100644
 --- a/Oxygen/sonic3air/source/sonic3air/menu/GameApp.cpp
@@ -1869,7 +1984,7 @@ index f3d3e05443e27896d0c5fef046658e45533d5093..0bee50eb32b386b7df0d39488afdc0fb
  	State mState = State::INACTIVE;
  };
 diff --git a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.cpp b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.cpp
-index a531043d58cd3a98fdb4325322aa036500bb2802..26402be0a32dbbb328cd6f6557100e0b0f8416bc 100644
+index a531043d58cd3a98fdb4325322aa036500bb2802..a25c4c4542398e7eb842901007d6ac91a06bf5af 100644
 --- a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.cpp
 +++ b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.cpp
 @@ -15,6 +15,7 @@
@@ -1895,7 +2010,7 @@ index a531043d58cd3a98fdb4325322aa036500bb2802..26402be0a32dbbb328cd6f6557100e0b
  	}
  
 +	if (!mStaffGhostTarget.empty())
-+		drawer.printText(global::mOxyfontRegular, Recti(anchorX - 160, 179, 200, 10), mStaffGhostTarget, 5, Color(0.45f, 0.9f, 1.0f, alpha));
++		drawer.printText(global::mOxyfontRegular, Recti(anchorX - 160, 179, 200, 10), mStaffGhostTarget, 5, Color(1.0f, 0.35f, 0.35f, alpha));
 +
  	drawer.performRendering();
  }
@@ -1913,7 +2028,7 @@ index 250306a8287afc5584293d60121bdfb084e5c00e..aeaf436ea3579741301f8cb754bccd96
  	uint16 mBestTimesForZoneAct = 0xffff;
  };
 diff --git a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackResultsMenu.cpp b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackResultsMenu.cpp
-index 9f999dc448cba7856daa0e7a788185120ed75c73..a343d6402624ae9c8a73a56b502ec4fd45ff7949 100644
+index 9f999dc448cba7856daa0e7a788185120ed75c73..b04be4fa02b4d72804222852aec8a19f0de5187f 100644
 --- a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackResultsMenu.cpp
 +++ b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackResultsMenu.cpp
 @@ -10,6 +10,7 @@
@@ -1964,7 +2079,7 @@ index 9f999dc448cba7856daa0e7a788185120ed75c73..a343d6402624ae9c8a73a56b502ec4fd
 +		if (mStaffGhostTime >= 0)
 +		{
 +			const String staffTime = String("Staff Ghost: ") + formatTime(mStaffGhostTime);
-+			const Color color = mYourTime < mStaffGhostTime ? Color::YELLOW : Color(0.45f, 0.9f, 1.0f);
++			const Color color = mYourTime < mStaffGhostTime ? Color::YELLOW : Color(1.0f, 0.35f, 0.35f);
 +			drawer.printText(global::mOxyfontRegular, Vec2i(76, 119), staffTime, 1, color);
 +		}
 +
