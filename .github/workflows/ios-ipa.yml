@@ -12,46 +12,15 @@ permissions:
   contents: read
 
 jobs:
-  game-data:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - name: Prepare pinned source
-        run: scripts/prepare-source.sh
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libgl1-mesa-dev libglu1-mesa-dev libasound2-dev libpulse-dev libxcomposite-dev libxxf86vm-dev libcurl4-openssl-dev
-      - name: Build and run the upstream game data packer
-        run: |
-          src=.build/sonic3air
-          arch="$(gcc -print-multiarch)"
-          cmake -S "$src/Oxygen/sonic3air/build/_cmake" -B .build/linux \
-            -DBUILD_OXYGEN_ENGINEAPP=OFF -DUSE_DISCORD=OFF \
-            -DCURL_NO_CURL_CMAKE=ON \
-            -DCURL_LIBRARY_RELEASE="/usr/lib/$arch/libcurl.so" \
-            -DCURL_INCLUDE_DIR="/usr/include/$arch"
-          cmake --build .build/linux --target Sonic3AIR --parallel 4
-          scripts/prepare-ios-data.sh "$src"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: ios-game-data
-          path: .build/sonic3air/Oxygen/sonic3air/build/_xcode/data/
-          if-no-files-found: error
-
   ipa:
     runs-on: macos-15
     timeout-minutes: 40
-    needs: game-data
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - name: Prepare pinned source
-        run: scripts/prepare-source.sh
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: ios-game-data
-          path: .build/sonic3air/Oxygen/sonic3air/build/_xcode/data/
+      - name: Prepare pinned source and game data
+        run: |
+          scripts/prepare-source.sh
+          python3 scripts/prepare-ios-data.py .build/sonic3air
       - name: Archive and package device build
         run: |
           xcodebuild -version

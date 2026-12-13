@@ -22,13 +22,21 @@ This port builds Sonic 3 A.I.R. for arm64 iPhones and iPads and adds direct onli
 
 ## Build the IPA
 
-The [GitHub Actions workflow](.github/workflows/ios-ipa.yml) prepares the source and packs game data on Linux, then archives the app on a macOS runner. The artifact is unsigned. The build includes original audio data and omits the optional remastered soundtrack.
+<!-- coderabbit-ai-generated:v1 -->
 
-To build locally, run `scripts/prepare-source.sh` on Linux, then follow the workflow's **Build and run the upstream game data packer** step. On a Mac with full Xcode and the iOS SDK, run `scripts/prepare-source.sh` and copy the resulting Linux build's `Oxygen/sonic3air/build/_xcode/data/` contents into the matching source directory on the Mac. Run:
+<!-- coderabbit-ai-generated-section:v1:14be501c9745a5a5565549db7e7806166d5f138310133a5cf5ec2b0ae5ad39f9 -->
+
+The [GitHub Actions workflow](.github/workflows/ios-ipa.yml) builds the unsigned IPA on macOS. It includes original audio data and omits the optional remastered soundtrack.
+
+To build locally, use a Mac with Python 3.9+, Xcode, and the iOS SDK:
 
 ```bash
+scripts/prepare-source.sh
+python3 scripts/prepare-ios-data.py .build/sonic3air
 scripts/build-ios-ipa.sh .build/sonic3air .build/Sonic3AIR-Online-unsigned.ipa
 ```
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 For a device smoke test, confirm that a missing ROM displays import instructions, that each player can move and jump independently, and that either device can leave and host again. Make a second connection across separate networks using your VPN to verify the remote route.
 
