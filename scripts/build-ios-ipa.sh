@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# != 2 ]]; then
+  echo "Usage: $0 <patched source directory> <output.ipa>" >&2
+  exit 2
+fi
+if [[ "$(uname -s)" != Darwin ]] || ! command -v xcodebuild >/dev/null; then
+  echo "Building an iOS IPA requires macOS and Xcode with the iOS SDK." >&2
+  exit 1
+fi
+source="$(cd "$1" && pwd)"
+project="$source/Oxygen/sonic3air/build/_xcode"
+mkdir -p "$(dirname "$2")"
+output="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
+if [[ "$output" != *.ipa || -e "$output" || -L "$output" ]]; then
+  echo "Choose a new output path ending in .ipa: $output" >&2
+  exit 1
+fi
+for file in enginedata.bin gamedata.bin audiodata.bin scripts/main.lemon; do
+  if [[ ! -s "$project/data/$file" ]]; then
+    echo "Missing app data: $project/data/$file" >&2
+    exit 1
+  fi
+done
+
+staging="$(mktemp -d)"
+trap 'rm -rf "$staging"' EXIT
+
+xcodebuild archive \
+  -project "$project/sonic3air.xcodeproj" -scheme sonic3air-ios \
+  -configuration Release -destination 'generic/platform=iOS' \
+  -archivePath "$staging/Sonic3AIR.xcarchive" \
+  -derivedDataPath "$staging/DerivedData" \
+  CODE_SIGN_IDENTITY='' CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
+
+app="$staging/Sonic3AIR.xcarchive/Products/Applications/sonic3air-ios.app"
+executable="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Info.plist")"
+xcrun lipo -verify_arch arm64 "$app/$executable"
+xcrun vtool -show-build "$app/$executable" | grep -E 'platform[[:space:]]+IOS[[:space:]]*$'
+for file in enginedata.bin gamedata.bin audiodata.bin scripts/main.lemon; do
+  test -s "$app/data/$file"
+done
+
+mkdir "$staging/Payload"
+ditto "$app" "$staging/Payload/sonic3air-ios.app"
+(
+  cd "$staging"
+  ditto -c -k --keepParent Payload Sonic3AIR.ipa
+)
+mv "$staging/Sonic3AIR.ipa" "$output"
+echo "Unsigned IPA: $output"

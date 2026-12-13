@@ -1,0 +1,991 @@
+diff --git a/Oxygen/oxygenengine/source/oxygen/engine/EngineMain.cpp b/Oxygen/oxygenengine/source/oxygen/engine/EngineMain.cpp
+index 6d5deca7decf47a26fa71aec503a42942eb7e8c1..e9a33d57c4f1d54c06570bd6cb15e4daba1450b7 100644
+--- a/Oxygen/oxygenengine/source/oxygen/engine/EngineMain.cpp
++++ b/Oxygen/oxygenengine/source/oxygen/engine/EngineMain.cpp
+@@ -494,6 +494,12 @@ bool EngineMain::initConfigAndSettings()
+ 		config.mRenderMethod = Configuration::RenderMethod::OPENGL_FULL;
+ 	}
+ 
++#ifdef PLATFORM_IOS
++	// SDL's software window is the supported path for the native iOS target.
++	config.mAutoDetectRenderMethod = false;
++	config.mRenderMethod = Configuration::RenderMethod::SOFTWARE;
++#endif
++
+ 	// Respect the platform's settings for supported render methods
+ 	if (config.mRenderMethod > Configuration::getHighestSupportedRenderMethod())
+ 		config.mRenderMethod = Configuration::getHighestSupportedRenderMethod();
+diff --git a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayClient.cpp b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayClient.cpp
+index a203aa793d1558979361f0d056b3853c829412ac..e6ea4d23da35439cbfabada4cff59a53cac95b09 100644
+--- a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayClient.cpp
++++ b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayClient.cpp
+@@ -32,7 +32,7 @@ NetplayClient::~NetplayClient()
+ 	EngineMain::getDelegate().onStopNetplayGame(false);
+ 
+ 	// TODO: This just destroys the connection, but doesn't tell the host about it
+-	mHostConnection.clear();
++	mHostConnection.disconnect(NetConnection::DisconnectReason::MANUAL_LOCAL);
+ }
+ 
+ void NetplayClient::joinViaServer()
+@@ -50,8 +50,14 @@ void NetplayClient::connectDirectlyToHost(std::string_view ip, uint16 port)
+ 
+ void NetplayClient::updateConnection(float deltaSeconds)
+ {
+-	EngineServerClient& engineServerClient = EngineServerClient::instance();
++	if (mNetplayManager.isDirectCoop() && (mHostConnection.getState() == NetConnection::State::DISCONNECTED ||
++		(mSecondsSinceFrame += deltaSeconds) >= NetplayManager::DIRECT_COOP_TIMEOUT))
++	{
++		mState = State::FAILED;
++		return;
++	}
+ 
++	EngineServerClient& engineServerClient = EngineServerClient::instance();
+ 	switch (mState)
+ 	{
+ 		case State::CONNECT_TO_SERVER:
+@@ -96,6 +102,12 @@ void NetplayClient::updateConnection(float deltaSeconds)
+ 			if (mHostConnection.getState() == NetConnection::State::CONNECTED)
+ 			{
+ 				mState = State::CONNECTED;
++				if (mNetplayManager.isDirectCoop())
++				{
++					DirectCoopReadyPacket packet;
++					packet.mGameBuildVersion = EngineMain::getDelegate().getAppMetaData().mBuildVersionNumber;
++					mHostConnection.sendPacket(packet);
++				}
+ 			}
+ 			break;
+ 		}
+@@ -127,6 +139,9 @@ bool NetplayClient::onReceivedGameServerPacket(ReceivedPacketEvaluation& evaluat
+ 
+ bool NetplayClient::canBeginNextFrame(uint32 frameNumber)
+ {
++	if (mNetplayManager.isDirectCoop() && mState != State::GAME_RUNNING)
++		return true;
++
+ 	// Don't proceed beyond the latest received frame number
+ 	if (frameNumber >= mNextFrameNumber)
+ 		return false;
+@@ -136,7 +151,8 @@ bool NetplayClient::canBeginNextFrame(uint32 frameNumber)
+ 
+ void NetplayClient::onFrameUpdate(ControlsIn& controlsIn, uint32 frameNumber)
+ {
+-	if (mHostConnection.getState() != NetConnection::State::CONNECTED)
++	if (mHostConnection.getState() != NetConnection::State::CONNECTED ||
++		(mNetplayManager.isDirectCoop() && mState != State::GAME_RUNNING))
+ 		return;
+ 
+ 	// Get current input state and send it to the host
+@@ -153,6 +169,8 @@ void NetplayClient::onFrameUpdate(ControlsIn& controlsIn, uint32 frameNumber)
+ 	if (!mReceivedFrames.empty())
+ 	{
+ 		const int indexFromBack = mNextFrameNumber - frameNumber - 1;
++		if (mNetplayManager.isDirectCoop() && indexFromBack >= (int)mReceivedFrames.size())
++			mState = State::FAILED;
+ 		if (indexFromBack >= 0 && indexFromBack < (int)mReceivedFrames.size())
+ 		{
+ 			auto it = mReceivedFrames.rbegin();
+@@ -174,6 +192,17 @@ bool NetplayClient::onReceivedPacket(ReceivedPacketEvaluation& evaluation)
+ 			if (!evaluation.readPacket(packet))
+ 				return false;
+ 
++			if (mNetplayManager.isDirectCoop())
++			{
++				if (mState != State::CONNECTED)
++					return false;
++				if (packet.mGameMode != NetplayManager::DIRECT_COOP_MODE ||
++					packet.mGameBuildVersion != EngineMain::getDelegate().getAppMetaData().mBuildVersionNumber)
++				{
++					mState = State::FAILED;
++					return false;
++				}
++			}
+ 			startGame(packet);
+ 			return true;
+ 		}
+@@ -184,6 +213,10 @@ bool NetplayClient::onReceivedPacket(ReceivedPacketEvaluation& evaluation)
+ 			if (!evaluation.readPacket(packet))
+ 				return false;
+ 
++			if (mNetplayManager.isDirectCoop() &&
++				(mState != State::GAME_RUNNING || packet.mNumPlayers != 2 || packet.mNumFrames == 0 || packet.mNumFrames > 30))
++				return false;
++
+ 			if (packet.mFrameNumber < mNextFrameNumber)
+ 				return true;
+ 
+@@ -192,6 +225,11 @@ bool NetplayClient::onReceivedPacket(ReceivedPacketEvaluation& evaluation)
+ 			const size_t numFramesToCopy = std::min<size_t>(currentFramesGap, packet.mNumFrames);
+ 			if (numFramesToCopy < currentFramesGap)
+ 			{
++				if (mNetplayManager.isDirectCoop())
++				{
++					mState = State::FAILED;
++					return false;
++				}
+ 				// Throw away old frames, to not create an actual gap between frames in the queue
+ 				RMX_ERROR("Warning: Complete game state desync!", );
+ 				mReceivedFrames.clear();
+@@ -220,6 +258,9 @@ bool NetplayClient::onReceivedPacket(ReceivedPacketEvaluation& evaluation)
+ 			}
+ 
+ 			mNextFrameNumber = packet.mFrameNumber + 1;
++			mSecondsSinceFrame = 0.0f;
++			while (mNetplayManager.isDirectCoop() && mReceivedFrames.size() > 120)
++				mReceivedFrames.pop_front();
+ 
+ 			// Update latency
+ 			mCurrentLatency = packet.mFrameNumber - packet.mLastClientReceivedFrame;
+@@ -274,4 +315,6 @@ void NetplayClient::startGame(const StartGamePacket& packet)
+ 	mState = State::GAME_RUNNING;
+ 
+ 	EngineMain::getDelegate().onStartNetplayGame(false);
++	if (mNetplayManager.isDirectCoop())
++		std::copy_n(packet.mRNGState, 4, rngState);
+ }
+diff --git a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayClient.h b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayClient.h
+index 2d9ac9c07db83bdf3fd5200b19dbd6c6a4fc219d..649b957d1c64856c09de99a19e16d23ec61b5da1 100644
+--- a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayClient.h
++++ b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayClient.h
+@@ -80,6 +80,7 @@ private:
+ 
+ 	std::deque<ReceivedFrame> mReceivedFrames;
+ 	uint32 mNextFrameNumber = 0;
++	float mSecondsSinceFrame = 0.0f;
+ 	int mCurrentLatency = 0;
+ 
+ 	uint32 mInputChecksum = 0;
+diff --git a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayHost.cpp b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayHost.cpp
+index 5bb662b3f56b3cf042eb33263288dc738d8a972a..37030ece2f6aba9474cd725e4ffc3a73b5fa5c74 100644
+--- a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayHost.cpp
++++ b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayHost.cpp
+@@ -25,13 +25,13 @@ NetplayHost::NetplayHost(ConnectionManager& connectionManager, NetplayManager& n
+ NetplayHost::~NetplayHost()
+ {
+ 	// TODO: Call this only if netplay game was actually active
+-	EngineMain::getDelegate().onStopNetplayGame(false);
++	EngineMain::getDelegate().onStopNetplayGame(true);
+ 
+ 	// Destroy all connections to clients
+ 	for (size_t k = 0; k < mPlayerConnections.size(); ++k)
+ 	{
+ 		// TODO: This just destroys the connection, but doesn't tell the client about it
+-		mPlayerConnections[k]->clear();
++		mPlayerConnections[k]->disconnect(NetConnection::DisconnectReason::MANUAL_LOCAL);
+ 		delete mPlayerConnections[k];
+ 	}
+ 	mPlayerConnections.clear();
+@@ -46,6 +46,9 @@ void NetplayHost::registerAtServer()
+ 
+ NetConnection* NetplayHost::createNetConnection(const SocketAddress& senderAddress)
+ {
++	if (mNetplayManager.isDirectCoop() && (mHostState != HostState::NONE || !mPlayerConnections.empty()))
++		return nullptr;
++
+ 	// Remove from connecting players
+ 	for (size_t k = 0; k < mConnectingPlayers.size(); ++k)
+ 	{
+@@ -79,6 +82,26 @@ void NetplayHost::updateConnection(float deltaSeconds)
+ 	switch (mHostState)
+ 	{
+ 		case HostState::NONE:
++			if (mNetplayManager.isDirectCoop() && !mPlayerConnections.empty())
++			{
++				PlayerConnection* player = mPlayerConnections.front();
++				if (player->getState() == NetConnection::State::CONNECTED && player->mReadyForDirectCoop)
++					startGame();
++				else if ((player->mSecondsSinceInput += deltaSeconds) >= NetplayManager::DIRECT_COOP_TIMEOUT)
++				{
++					destroyNetConnection(*player);
++					delete player;
++				}
++			}
++			break;
++
++		case HostState::GAME_RUNNING:
++			if (mNetplayManager.isDirectCoop() && (mPlayerConnections.empty() ||
++				mPlayerConnections.front()->getState() != NetConnection::State::CONNECTED ||
++				(mPlayerConnections.front()->mSecondsSinceInput += deltaSeconds) >= NetplayManager::DIRECT_COOP_TIMEOUT))
++			{
++				mHostState = HostState::FAILED;
++			}
+ 			break;
+ 
+ 		case HostState::CONNECT_TO_SERVER:
+@@ -190,7 +213,7 @@ void NetplayHost::startGame()
+ 	{
+ 		packet.mGameBuildVersion = EngineMain::getDelegate().getAppMetaData().mBuildVersionNumber;
+ 		packet.mTransferMode = 0;
+-		packet.mGameMode = 0;
++		packet.mGameMode = mNetplayManager.isDirectCoop() ? NetplayManager::DIRECT_COOP_MODE : 0;
+ 		packet.mFirstFrameNumber = 0;
+ 
+ 		// Write RNG state
+@@ -217,6 +240,11 @@ void NetplayHost::startGame()
+ 	mHostState = HostState::GAME_RUNNING;
+ 
+ 	EngineMain::getDelegate().onStartNetplayGame(true);
++	if (mNetplayManager.isDirectCoop())
++	{
++		uint64* rngState = Application::instance().getSimulation().getSimulationState().getRandomNumberGenerator().accessState();
++		std::copy_n(packet.mRNGState, 4, rngState);
++	}
+ }
+ 
+ void NetplayHost::onFrameUpdate(ControlsIn& controlsIn, uint32 frameNumber)
+@@ -252,6 +280,8 @@ void NetplayHost::onFrameUpdate(ControlsIn& controlsIn, uint32 frameNumber)
+ 
+ 		// Apply host's local input (local player 1 only)
+ 		newInputFrame.mInputsByPlayer[0] = controlsIn.getInputFromController(0);
++		if (mNetplayManager.isDirectCoop())
++			newInputFrame.mInputsByPlayer[0] &= ~(uint16)ControlsIn::Button::START;
+ 
+ 		// Apply last received input from the clients
+ 		for (PlayerConnection* playerConnection : activeConnections)
+@@ -259,7 +289,8 @@ void NetplayHost::onFrameUpdate(ControlsIn& controlsIn, uint32 frameNumber)
+ 			if (playerConnection->mPlayerIndex >= 0 && playerConnection->mPlayerIndex < MAX_PLAYERS)
+ 			{
+ 				const uint16 input = playerConnection->mLastReceivedInput;
+-				newInputFrame.mInputsByPlayer[playerConnection->mPlayerIndex] = input;
++				newInputFrame.mInputsByPlayer[playerConnection->mPlayerIndex] = mNetplayManager.isDirectCoop()
++					? input & ~(uint16)ControlsIn::Button::START : input;
+ 			}
+ 		}
+ 
+@@ -324,6 +355,16 @@ bool NetplayHost::onReceivedPacket(ReceivedPacketEvaluation& evaluation)
+ {
+ 	switch (evaluation.mPacketType)
+ 	{
++		case DirectCoopReadyPacket::PACKET_TYPE:
++		{
++			DirectCoopReadyPacket packet;
++			if (!mNetplayManager.isDirectCoop() || mHostState != HostState::NONE || !evaluation.readPacket(packet))
++				return false;
++			PlayerConnection& player = static_cast<PlayerConnection&>(evaluation.mConnection);
++			player.mReadyForDirectCoop = (packet.mGameBuildVersion == EngineMain::getDelegate().getAppMetaData().mBuildVersionNumber);
++			return true;
++		}
++
+ 		case PlayerInputIncrementPacket::PACKET_TYPE:
+ 		{
+ 			PlayerInputIncrementPacket packet;
+@@ -338,6 +379,8 @@ bool NetplayHost::onReceivedPacket(ReceivedPacketEvaluation& evaluation)
+ 				{
+ 					connection.mLastReceivedFrameNumber = packet.mFrameNumber;
+ 					connection.mLastReceivedInput = packet.mInputs.back();
++					if (mHostState == HostState::GAME_RUNNING)
++						connection.mSecondsSinceInput = 0.0f;
+ 				}
+ 			}
+ 
+diff --git a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayHost.h b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayHost.h
+index 5c4faf2970402b4bb15630f1c5154c10952efd6c..752aa4a89da945d49b843da6d462cf80299b5ea1 100644
+--- a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayHost.h
++++ b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayHost.h
+@@ -46,6 +46,8 @@ public:
+ 		uint32 mStartGamePacketID = 0;
+ 		uint32 mLastReceivedFrameNumber = 0;
+ 		uint16 mLastReceivedInput = 0;
++		float mSecondsSinceInput = 0.0f;
++		bool mReadyForDirectCoop = false;
+ 		int mCurrentLatency = 0;
+ 	};
+ 
+diff --git a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.cpp b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.cpp
+index 2a068f7399bd75ce92ffe09fb9114c040f854caa..d09d7e008b388804848875429901e70e52b7318b 100644
+--- a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.cpp
++++ b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.cpp
+@@ -39,6 +39,24 @@ NetplayManager::~NetplayManager()
+ 	closeConnections();
+ }
+ 
++bool NetplayManager::openDirectCoop(const char* hostIP)
++{
++	if (!restartConnection(hostIP == nullptr, DEFAULT_HOST_PORT, true))
++		return false;
++	if (hostIP != nullptr)
++		mNetplayClient->connectDirectlyToHost(hostIP, DEFAULT_HOST_PORT);
++	return true;
++}
++
++bool NetplayManager::directCoopEnded() const
++{
++	if (!mDirectCoop)
++		return false;
++	if (mNetplayHost != nullptr)
++		return mNetplayHost->getHostState() == NetplayHost::HostState::FAILED;
++	return mNetplayClient != nullptr && mNetplayClient->getState() == NetplayClient::State::FAILED;
++}
++
+ bool NetplayManager::setupAsHost(bool registerSessionAtServer, uint16 port)
+ {
+ 	if (!restartConnection(true, port) || nullptr == mNetplayHost)
+@@ -73,6 +91,7 @@ void NetplayManager::closeConnections()
+ 	SAFE_DELETE(mNetplayClient);
+ 	mExternalAddressQuery.reset();
+ 	mUDPSocket.close();
++	mDirectCoop = false;
+ }
+ 
+ void NetplayManager::updateConnections(float deltaSeconds)
+@@ -180,7 +199,7 @@ bool NetplayManager::onReceivedPacket(ReceivedPacketEvaluation& evaluation)
+ 	return false;
+ }
+ 
+-bool NetplayManager::restartConnection(bool asHost, uint16 hostPort)
++bool NetplayManager::restartConnection(bool asHost, uint16 hostPort, bool directCoop)
+ {
+ 	closeConnections();
+ 	Sockets::startupSockets();
+@@ -190,7 +209,7 @@ bool NetplayManager::restartConnection(bool asHost, uint16 hostPort)
+ 	{
+ 		if (!mUDPSocket.bindToPort(hostPort, protocolFamily))
+ 		{
+-			RMX_ASSERT(false, "UDP socket bind to port " << hostPort << " failed");
++			RMX_LOG_INFO("UDP socket bind to port " << hostPort << " failed");
+ 			return false;
+ 		}
+ 	}
+@@ -198,7 +217,7 @@ bool NetplayManager::restartConnection(bool asHost, uint16 hostPort)
+ 	{
+ 		if (!mUDPSocket.bindToAnyPort(protocolFamily))
+ 		{
+-			RMX_ERROR("Socket bind to any port failed", );
++			RMX_LOG_INFO("Socket bind to any port failed");
+ 			return false;
+ 		}
+ 	}
+@@ -212,6 +231,8 @@ bool NetplayManager::restartConnection(bool asHost, uint16 hostPort)
+ 		mNetplayClient = new NetplayClient(mConnectionManager, *this);
+ 	}
+ 
+-	mExternalAddressQuery.startQuery();
++	mDirectCoop = directCoop;
++	if (!directCoop)
++		mExternalAddressQuery.startQuery();
+ 	return true;
+ }
+diff --git a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.h b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.h
+index 7b868faf04693525d70508c178a205cc7517efb4..c27eb61613366e8b6754edcb672a139b5a8d2427 100644
+--- a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.h
++++ b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.h
+@@ -34,6 +34,12 @@ public:
+ 	inline NetplayClient* getNetplayClient()				{ return mNetplayClient; }
+ 	inline const ExternalAddressQuery& getExternalAddressQuery() const  { return mExternalAddressQuery; }
+ 
++	static constexpr uint8 DIRECT_COOP_MODE = 1;
++	static constexpr float DIRECT_COOP_TIMEOUT = 15.0f;
++	bool openDirectCoop(const char* hostIP);
++	bool isDirectCoop() const { return mDirectCoop; }
++	bool directCoopEnded() const;
++
+ 	bool setupAsHost(bool registerSessionAtServer, uint16 port = DEFAULT_HOST_PORT);
+ 	void startJoinViaServer();
+ 	void startJoinDirect(std::string_view ip, uint16 port);
+@@ -53,12 +59,13 @@ protected:
+ 	virtual bool onReceivedPacket(ReceivedPacketEvaluation& evaluation) override;
+ 
+ private:
+-	bool restartConnection(bool asHost, uint16 hostPort = 0);
++	bool restartConnection(bool asHost, uint16 hostPort = 0, bool directCoop = false);
+ 
+ private:
+ 	UDPSocket mUDPSocket;
+ 	ConnectionManager mConnectionManager;
+ 	bool mUseIPv6 = false;
++	bool mDirectCoop = false;
+ 
+ 	NetplayHost* mNetplayHost = nullptr;
+ 	NetplayClient* mNetplayClient = nullptr;
+diff --git a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayPackets.h b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayPackets.h
+index 6eb22066ed4d214c4d840f27bf54783f4dd74102..e50a9bec17b1031bb817c9c585ce2b09174f78ce 100644
+--- a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayPackets.h
++++ b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayPackets.h
+@@ -11,6 +11,20 @@
+ #include "oxygen_netcore/network/HighLevelPacketBase.h"
+ 
+ 
++// Sent immediately after the UDP connection is established. A direct co-op host
++// waits for this acknowledgement before starting the simulation.
++struct DirectCoopReadyPacket : public highlevel::PacketBase
++{
++	HIGHLEVEL_PACKET_DEFINE_PACKET_TYPE("DirectCoopReadyPacket");
++	uint32 mGameBuildVersion = 0;
++
++	void serializeContent(VectorBinarySerializer& serializer, uint8 protocolVersion) override
++	{
++		serializer.serialize(mGameBuildVersion);
++	}
++};
++
++
+ // Sent from host to clients
+ struct StartGamePacket : public highlevel::PacketBase
+ {
+diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air.xcodeproj/project.pbxproj b/Oxygen/sonic3air/build/_xcode/sonic3air.xcodeproj/project.pbxproj
+index 72ded401a6becc9badf0083de91efe88831ed57e..0f2287af0325547b6d979638eaccb3824b2497e4 100644
+--- a/Oxygen/sonic3air/build/_xcode/sonic3air.xcodeproj/project.pbxproj
++++ b/Oxygen/sonic3air/build/_xcode/sonic3air.xcodeproj/project.pbxproj
+@@ -1720,7 +1720,7 @@
+ 		9E264FE3254B0A4D0000A100 /* application_manager.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = application_manager.h; sourceTree = "<group>"; };
+ 		9E264FE4254B0A4D0000A100 /* user_manager.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = user_manager.h; sourceTree = "<group>"; };
+ 		9E264FE5254B0A4D0000A100 /* relationship_manager.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = relationship_manager.h; sourceTree = "<group>"; };
+-		9E43948624757D1200F89487 /* data */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; path = data; sourceTree = SOURCE_ROOT; };
++		9E43948624757D1200F89487 /* data */ = {isa = PBXFileReference; lastKnownFileType = folder; path = data; sourceTree = SOURCE_ROOT; };
+ 		9E453AE425B91F500012BADC /* OpenGLTexture.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = OpenGLTexture.cpp; sourceTree = "<group>"; };
+ 		9E453AE525B91F500012BADC /* OpenGLTexture.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = OpenGLTexture.h; sourceTree = "<group>"; };
+ 		9E453AEC25B91F810012BADC /* GameLoader.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = GameLoader.cpp; sourceTree = "<group>"; };
+@@ -2296,22 +2296,22 @@
+ 		9EBAFC212980DFFA004F13AA /* PlatformFunctions.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = PlatformFunctions.h; sourceTree = "<group>"; };
+ 		9EBAFC312980E062004F13AA /* OpenGLShader.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = OpenGLShader.cpp; sourceTree = "<group>"; };
+ 		9EBAFC322980E062004F13AA /* OpenGLShader.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = OpenGLShader.h; sourceTree = "<group>"; };
+-		9EBFB8E12B5E1C6C00955DB3 /* GLKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = GLKit.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS17.2.sdk/System/Library/Frameworks/GLKit.framework; sourceTree = DEVELOPER_DIR; };
+-		9EBFB8E32B5E1C8300955DB3 /* AudioToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AudioToolbox.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS17.2.sdk/System/Library/Frameworks/AudioToolbox.framework; sourceTree = DEVELOPER_DIR; };
+-		9EBFB8E42B5E1C8300955DB3 /* CoreAudioKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreAudioKit.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS17.2.sdk/System/Library/Frameworks/CoreAudioKit.framework; sourceTree = DEVELOPER_DIR; };
+-		9EBFB8E72B5E1CBA00955DB3 /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS17.2.sdk/System/Library/Frameworks/AVFoundation.framework; sourceTree = DEVELOPER_DIR; };
+-		9EBFB8E92B5E1F9300955DB3 /* GameController.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = GameController.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS17.2.sdk/System/Library/Frameworks/GameController.framework; sourceTree = DEVELOPER_DIR; };
+-		9EBFB8EA2B5E1F9300955DB3 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS17.2.sdk/System/Library/Frameworks/UIKit.framework; sourceTree = DEVELOPER_DIR; };
+-		9EBFB8EB2B5E1F9300955DB3 /* CoreBluetooth.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreBluetooth.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS17.2.sdk/System/Library/Frameworks/CoreBluetooth.framework; sourceTree = DEVELOPER_DIR; };
+-		9EBFB8EC2B5E1F9300955DB3 /* CoreAudio.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreAudio.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS17.2.sdk/System/Library/Frameworks/CoreAudio.framework; sourceTree = DEVELOPER_DIR; };
+-		9EBFB8ED2B5E1F9300955DB3 /* IOKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = IOKit.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS17.2.sdk/System/Library/Frameworks/IOKit.framework; sourceTree = DEVELOPER_DIR; };
+-		9EBFB8EE2B5E1F9300955DB3 /* CoreVideo.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreVideo.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS17.2.sdk/System/Library/Frameworks/CoreVideo.framework; sourceTree = DEVELOPER_DIR; };
+-		9EBFB8EF2B5E1F9300955DB3 /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS17.2.sdk/System/Library/Frameworks/Metal.framework; sourceTree = DEVELOPER_DIR; };
+-		9EBFB8F02B5E1F9400955DB3 /* CoreHaptics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreHaptics.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS17.2.sdk/System/Library/Frameworks/CoreHaptics.framework; sourceTree = DEVELOPER_DIR; };
+-		9EBFB8F12B5E1F9400955DB3 /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS17.2.sdk/System/Library/Frameworks/CoreGraphics.framework; sourceTree = DEVELOPER_DIR; };
+-		9EBFB8F22B5E1F9400955DB3 /* CoreMotion.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreMotion.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS17.2.sdk/System/Library/Frameworks/CoreMotion.framework; sourceTree = DEVELOPER_DIR; };
+-		9EBFB8F32B5E1F9400955DB3 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS17.2.sdk/System/Library/Frameworks/QuartzCore.framework; sourceTree = DEVELOPER_DIR; };
+-		9EBFB8FF2B5E1FC900955DB3 /* OpenGLES.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = OpenGLES.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS17.2.sdk/System/Library/Frameworks/OpenGLES.framework; sourceTree = DEVELOPER_DIR; };
++		9EBFB8E12B5E1C6C00955DB3 /* GLKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = GLKit.framework; path = System/Library/Frameworks/GLKit.framework; sourceTree = SDKROOT; };
++		9EBFB8E32B5E1C8300955DB3 /* AudioToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AudioToolbox.framework; path = System/Library/Frameworks/AudioToolbox.framework; sourceTree = SDKROOT; };
++		9EBFB8E42B5E1C8300955DB3 /* CoreAudioKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreAudioKit.framework; path = System/Library/Frameworks/CoreAudioKit.framework; sourceTree = SDKROOT; };
++		9EBFB8E72B5E1CBA00955DB3 /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
++		9EBFB8E92B5E1F9300955DB3 /* GameController.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = GameController.framework; path = System/Library/Frameworks/GameController.framework; sourceTree = SDKROOT; };
++		9EBFB8EA2B5E1F9300955DB3 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
++		9EBFB8EB2B5E1F9300955DB3 /* CoreBluetooth.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreBluetooth.framework; path = System/Library/Frameworks/CoreBluetooth.framework; sourceTree = SDKROOT; };
++		9EBFB8EC2B5E1F9300955DB3 /* CoreAudio.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreAudio.framework; path = System/Library/Frameworks/CoreAudio.framework; sourceTree = SDKROOT; };
++		9EBFB8ED2B5E1F9300955DB3 /* IOKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = IOKit.framework; path = System/Library/Frameworks/IOKit.framework; sourceTree = SDKROOT; };
++		9EBFB8EE2B5E1F9300955DB3 /* CoreVideo.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreVideo.framework; path = System/Library/Frameworks/CoreVideo.framework; sourceTree = SDKROOT; };
++		9EBFB8EF2B5E1F9300955DB3 /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
++		9EBFB8F02B5E1F9400955DB3 /* CoreHaptics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreHaptics.framework; path = System/Library/Frameworks/CoreHaptics.framework; sourceTree = SDKROOT; };
++		9EBFB8F12B5E1F9400955DB3 /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
++		9EBFB8F22B5E1F9400955DB3 /* CoreMotion.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreMotion.framework; path = System/Library/Frameworks/CoreMotion.framework; sourceTree = SDKROOT; };
++		9EBFB8F32B5E1F9400955DB3 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
++		9EBFB8FF2B5E1FC900955DB3 /* OpenGLES.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = OpenGLES.framework; path = System/Library/Frameworks/OpenGLES.framework; sourceTree = SDKROOT; };
+ 		9EC1F77C281788520073C39E /* CoreAudio.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreAudio.framework; path = System/Library/Frameworks/CoreAudio.framework; sourceTree = SDKROOT; };
+ 		9EC1F78128178BC40073C39E /* AudioToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AudioToolbox.framework; path = System/Library/Frameworks/AudioToolbox.framework; sourceTree = SDKROOT; };
+ 		9EC1F78628178C450073C39E /* ForceFeedback.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ForceFeedback.framework; path = System/Library/Frameworks/ForceFeedback.framework; sourceTree = SDKROOT; };
+diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/Info.plist b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/Info.plist
+index a2dd29df12a5a3901b2f1e780927ce6c7f41ab8a..ea79e0757dcbc41680cd8e7622ea535fc30651d0 100644
+--- a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/Info.plist
++++ b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/Info.plist
+@@ -20,6 +20,8 @@
+ 	</array>
+ 	<key>GCSupportsControllerUserInteraction</key>
+ 	<true/>
++	<key>NSLocalNetworkUsageDescription</key>
++	<string>Connect to a friend on your local network for Sonic and Tails co-op.</string>
+ 	<key>UIFileSharingEnabled</key>
+ 	<true/>
+ </dict>
+diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm
+index 4466dd803612364a7b794410154326b3de2eeda0..77640ad58d91669a19276a1e0c6ea125d8194bc2 100644
+--- a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm
++++ b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm
+@@ -1,111 +1,109 @@
+-//
+-//  main.m
+-//  sonic3air-ios
+-//
+-// NOTE: The iOS build is not functional at this time. You can compile & run it but
+-// you'll get a black screen. The code was checked in early because the macOS project
+-// was restructured to build the same way as iOS and it was easier to keep them together.
++/* Part of Sonic 3 A.I.R., distributed under the GNU GPLv3. */
+ 
+ #import <UIKit/UIKit.h>
+ #define RMX_LIB
+-#include "sonic3air/data/SharedDatabase.h"
+ #include "sonic3air/pch.h"
+ #include "sonic3air/EngineDelegate.h"
+ #include "sonic3air/GameArgumentsReader.h"
+-#include "sonic3air/version.inc"
+-#include "oxygen/platform/CrashHandler.h"
++#include "sonic3air/menu/MainMenu.h"
+ #include "oxygen/platform/PlatformFunctions.h"
++#include <SDL_syswm.h>
+ 
+-EngineDelegate _myDelegate;
+-EngineMain* _myMain;
++namespace
++{
++	std::optional<OnlineCoopChoice> sCoopChoice;
+ 
+-int main(int argc, char * argv[]) {
+-	INIT_RMX;
+-	INIT_RMXEXT_OGGVORBIS;
+-	GameArgumentsReader arguments;
+-	arguments.read(argc, argv);
+-	_myMain = new EngineMain(_myDelegate, arguments);
+-
+-	randomize();
+-	Configuration& config = Configuration::instance();
+-	//Files for this app will go into ~/Documents/
+-	NSURL* myDocuments = [NSFileManager.defaultManager URLForDirectory:NSDocumentDirectory inDomain:NSUserDomainMask appropriateForURL:nil create:NO error:nil];
+-	if(myDocuments){
+-		NSURL* modsFolder = [myDocuments URLByAppendingPathComponent:@"mods/"];
+-		if(![NSFileManager.defaultManager fileExistsAtPath:modsFolder.path]){
+-			//Creating the mods folder is what causes the game to appear in the Files app
+-			[NSFileManager.defaultManager createDirectoryAtURL:modsFolder withIntermediateDirectories:YES attributes:nil error:nil];
+-		}
+-		PlatformFunctions::mExAppDataPath = *String(myDocuments.path.UTF8String).toWString();
+-	}
+-	config.mAppDataPath = *String([myDocuments.path stringByAppendingString:@"/"].UTF8String).toWString();
+-	//Mount the end user build into its application support directory, because data/cache will be created
+-	[NSFileManager.defaultManager changeCurrentDirectoryPath:myDocuments.path];
+-	
+-	SharedDatabase::initialize();
+-	bool loadedSettings = config.loadSettings(config.mAppDataPath + L"settings.json", Configuration::SettingsType::STANDARD);
+-	config.loadSettings(config.mAppDataPath + L"settings_input.json", Configuration::SettingsType::INPUT);
+-	if (loadedSettings)
++	UIAlertAction* cancelAction()
+ 	{
+-		NSString* romPath = [NSString stringWithCString:((char*)config.mLastRomPath.c_str()) encoding:NSUTF8StringEncoding];
+-		if(![NSFileManager.defaultManager fileExistsAtPath:romPath]){
+-			loadedSettings = NO; //Bad settings are as good as no settings.
+-		}
+-	}
+-	else{
+-		NSString* steamRomPath = [myDocuments.path stringByAppendingString:@"/Sonic_Knuckles_wSonic3.bin"];
+-		if([NSFileManager.defaultManager fileExistsAtPath:steamRomPath]){
+-			config.mLastRomPath = *String(steamRomPath.UTF8String).toWString();
+-			loadedSettings = YES;
+-		}
++		return [UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:^(UIAlertAction*) {
++			sCoopChoice = OnlineCoopChoice{OnlineCoopChoice::Action::CANCEL, {}};
++		}];
+ 	}
+-	
+-	//loadedSettings = NO;//TEMP code
+-	if (loadedSettings)
++}
++
++bool openOnlineCoopDialog(SDL_Window& window)
++{
++	SDL_SysWMinfo info{};
++	SDL_VERSION(&info.version);
++	if (SDL_GetWindowWMInfo(&window, &info) != SDL_TRUE || info.subsystem != SDL_SYSWM_UIKIT)
++		return false;
++	UIViewController* controller = info.info.uikit.window.rootViewController;
++	if (!controller || controller.presentedViewController)
++		return false;
++
++	sCoopChoice.reset();
++	UIAlertController* menu = [UIAlertController alertControllerWithTitle:@"Online co-op"
++		message:@"Host as Sonic or join a friend as Tails. Press Start to leave the game."
++		preferredStyle:UIAlertControllerStyleAlert];
++	[menu addAction:[UIAlertAction actionWithTitle:@"Host" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
++		sCoopChoice = OnlineCoopChoice{OnlineCoopChoice::Action::HOST, {}};
++	}]];
++	[menu addTextFieldWithConfigurationHandler:^(UITextField* field) {
++		field.placeholder = @"Host IPv4 address (for Join)";
++		field.keyboardType = UIKeyboardTypeNumbersAndPunctuation;
++		field.autocorrectionType = UITextAutocorrectionTypeNo;
++		field.autocapitalizationType = UITextAutocapitalizationTypeNone;
++	}];
++	UITextField* field = menu.textFields.firstObject;
++	[menu addAction:[UIAlertAction actionWithTitle:@"Join" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
++		NSString* address = [field.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
++		sCoopChoice = OnlineCoopChoice{OnlineCoopChoice::Action::JOIN, address.UTF8String ?: ""};
++	}]];
++	[menu addAction:cancelAction()];
++	[controller presentViewController:menu animated:YES completion:nil];
++	return true;
++}
++
++std::optional<OnlineCoopChoice> takeOnlineCoopChoice()
++{
++	std::optional<OnlineCoopChoice> result = std::move(sCoopChoice);
++	sCoopChoice.reset();
++	return result;
++}
++
++int main(int argc, char* argv[])
++{
++	@autoreleasepool
+ 	{
+-		config.mRomPath = config.mLastRomPath;
+-#if DEBUG
+-		config.mScriptsDir = L"scripts"; //Why is this not loaded again?
+-#endif
+-		
+-		try
++		EngineMain::earlySetup();
++		GameArgumentsReader arguments;
++		arguments.read(argc, argv);
++		EngineDelegate delegate;
++		EngineMain engine(delegate, arguments);
++
++		NSFileManager* files = NSFileManager.defaultManager;
++		NSURL* documents = [files URLForDirectory:NSDocumentDirectory inDomain:NSUserDomainMask appropriateForURL:nil create:YES error:nil];
++		if (!documents || ![files changeCurrentDirectoryPath:documents.path])
++			return 1;
++		[files createDirectoryAtURL:[documents URLByAppendingPathComponent:@"mods" isDirectory:YES]
++			withIntermediateDirectories:YES attributes:nil error:nil];
++
++		NSURL* rom = [documents URLByAppendingPathComponent:@"Sonic_Knuckles_wSonic3.bin"];
++		if (![files fileExistsAtPath:rom.path])
+ 		{
+-			std::wstring resourcePath = *String([NSBundle.mainBundle.resourcePath stringByAppendingString:@"/data"].UTF8String).toWString();
+-			config.mGameDataPath = resourcePath;
+-			//Force software mode until someone figures out why the SDL window isn't being created properly in GL mode.
+-			config.mAutoDetectRenderMethod = NO;
+-			config.mRenderMethod = Configuration::RenderMethod::SOFTWARE;
+-			config.saveSettings();
+-			
+-			_myMain->execute();
++			SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "ROM not installed",
++				"In Files, copy Sonic_Knuckles_wSonic3.bin to On My iPhone (or iPad) > Sonic 3 AIR, then close and reopen the app.", nullptr);
++			return 0;
+ 		}
+-		catch (const std::exception& e)
++
++		Configuration& config = Configuration::instance();
++		PlatformFunctions::mExAppDataPath = String(documents.path.UTF8String).toStdWString();
++		config.mAppDataPath = PlatformFunctions::mExAppDataPath + L"/";
++		config.mRomPath = String(rom.path.UTF8String).toStdWString();
++		NSURL* data = [NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"data" isDirectory:YES];
++		config.mGameDataPath = String(data.path.UTF8String).toStdWString();
++		config.mScriptsDir = config.mGameDataPath + L"/scripts/";
++
++		randomize();
++		try
+ 		{
+-			RMX_ERROR("Caught unhandled exception in main loop: " << e.what(), );
++			engine.execute();
+ 		}
+-	}
+-	else{
+-		//No game data installed, show information explaining what to do
+-		const SDL_MessageBoxButtonData buttons[] = {
+-			{ 0, 0, "OK" },
+-		};
+-		const SDL_MessageBoxData messageboxdata = {
+-			SDL_MESSAGEBOX_INFORMATION, NULL,
+-			"ROM not installed",
+-			"Please install Sonic_Knuckles_wSonic3.bin into the Sonic 3 AIR folder using the Files app, then relaunch the game. The game will now exit when you tap OK.",
+-			SDL_arraysize(buttons), buttons, NULL
+-		};
+-		int buttonid;
+-		if (SDL_ShowMessageBox(&messageboxdata, &buttonid) < 0) {
+-			SDL_Log("error displaying message box");
+-			return NO;
++		catch (const std::exception& error)
++		{
++			SDL_Log("Sonic 3 AIR: %s", error.what());
++			return 1;
+ 		}
+-		//Close the app, which is not something iOS apps are supposed to do on their own.
+-		UIApplication *app = [UIApplication sharedApplication];
+-		[app performSelector:@selector(suspend)];
+-		[NSThread sleepForTimeInterval:2.0];
+-		exit(0);
+ 	}
+-	
+-	return YES;
++	return 0;
+ }
+diff --git a/Oxygen/sonic3air/source/sonic3air/ConfigurationImpl.cpp b/Oxygen/sonic3air/source/sonic3air/ConfigurationImpl.cpp
+index 60b08bc7d117e8cb74c7441c338b16da58124fbc..7f62a468da822f2e11781eca9a0a157ef44409c7 100644
+--- a/Oxygen/sonic3air/source/sonic3air/ConfigurationImpl.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/ConfigurationImpl.cpp
+@@ -33,6 +33,7 @@ namespace
+ void ConfigurationImpl::fillDefaultGameProfile(GameProfile& gameProfile)
+ {
+ 	gameProfile.mIdentifier = "S3AIR";
++	gameProfile.mMainScriptName = L"main.lemon";
+ 	gameProfile.mShortName = "Sonic 3 A.I.R.";
+ 	gameProfile.mFullName = "Sonic 3 - Angel Island Revisited";
+ 
+diff --git a/Oxygen/sonic3air/source/sonic3air/EngineDelegate.cpp b/Oxygen/sonic3air/source/sonic3air/EngineDelegate.cpp
+index c1ad9757cc4946fe7ae1f02758560577085691d9..34c37404a9682588dc20858eb6997aa97ad5e419 100644
+--- a/Oxygen/sonic3air/source/sonic3air/EngineDelegate.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/EngineDelegate.cpp
+@@ -19,6 +19,8 @@
+ #endif
+ 
+ #include "oxygen/application/Application.h"
++#include "oxygen/network/netplay/NetplayManager.h"
++#include "oxygen/simulation/Simulation.h"
+ #include "oxygen/application/GameProfile.h"
+ #include "oxygen/platform/CrashHandler.h"
+ #include "oxygen/simulation/CodeExec.h"
+@@ -181,6 +183,13 @@ void EngineDelegate::onPreSaveStateLoad()
+ 
+ void EngineDelegate::onApplicationLostFocus()
+ {
++#ifdef PLATFORM_IOS
++	if (NetplayManager::instance().isDirectCoop())
++	{
++		GameApp::instance().returnToMenu();
++		return;
++	}
++#endif
+ 	// Automatic pause on focus change can be quite annoying in the desktop version (especially for development), so activate it only on mobile
+ #if defined(PLATFORM_ANDROID) || defined(PLATFORM_WEB) || defined(PLATFORM_IOS)
+ 	if (mGame.shouldPauseOnFocusLoss())
+@@ -212,7 +221,19 @@ void EngineDelegate::onActiveModsChanged()
+ 
+ void EngineDelegate::onStartNetplayGame(bool isHost)
+ {
+-	mGame.startIntoDataSelect();
++	if (NetplayManager::instance().isDirectCoop())
++	{
++		if (isHost)
++			mConfiguration.mAlternativeGameSettings = mConfiguration.mLocalGameSettings;
++		mConfiguration.mActiveGameSettings = &mConfiguration.mAlternativeGameSettings;
++		// Start Sonic and Tails in Angel Island Act 1, without loading either device's save slots.
++		mGame.startIntoLevel(Game::Mode::NORMAL_GAME, 0, 0x0000, 0);
++		Application::instance().getSimulation().setSimulationFrequencyOverride(60.0f);
++	}
++	else
++	{
++		mGame.startIntoDataSelect();
++	}
+ 	GameApp::instance().onStartGame();
+ 	GameApp::instance().getMenuBackground().setGameStartedMenu();
+ 
+diff --git a/Oxygen/sonic3air/source/sonic3air/menu/GameApp.cpp b/Oxygen/sonic3air/source/sonic3air/menu/GameApp.cpp
+index 7f757304039f5e35cc1f2bb3c1f0778fd28a7a0e..c9d30f93aa729abc9824a92eadd6153b9ddde7fa 100644
+--- a/Oxygen/sonic3air/source/sonic3air/menu/GameApp.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/menu/GameApp.cpp
+@@ -7,6 +7,7 @@
+ */
+ 
+ #include "sonic3air/pch.h"
++#include "oxygen/network/netplay/NetplayManager.h"
+ #include "sonic3air/menu/GameApp.h"
+ #include "sonic3air/menu/GameMenuManager.h"
+ #include "sonic3air/menu/MenuBackground.h"
+@@ -112,6 +113,23 @@ void GameApp::update(float timeElapsed)
+ {
+ 	GuiBase::update(timeElapsed);
+ 
++	if (NetplayManager::instance().isDirectCoop() && mCurrentState == State::INGAME)
++	{
++		const auto& start = InputManager::instance().getController(0).Start;
++		if (NetplayManager::instance().directCoopEnded())
++		{
++			onDirectCoopEnded();
++		}
++		else if (mCanLeaveDirectCoop && start.justPressed())
++		{
++			returnToMenu();
++		}
++		else if (!start.isPressed())
++		{
++			mCanLeaveDirectCoop = true;
++		}
++	}
++
+ 	// Update disclaimer fade-in / fade-out
+ 	{
+ 		const float dt = std::min(timeElapsed, 0.05f);
+@@ -196,6 +214,7 @@ void GameApp::render()
+ 
+ void GameApp::onStartGame()
+ {
++	mCanLeaveDirectCoop = false;
+ 	mCurrentState = State::INGAME;
+ 	mRemoveChild = mMenuBackground;
+ 	mGameView->setFadedIn();
+@@ -293,9 +312,17 @@ void GameApp::restartTimeAttack()
+ 
+ void GameApp::returnToMenu()
+ {
++	if (NetplayManager::instance().isDirectCoop())
++		NetplayManager::instance().closeConnections();
+ 	openMainMenu();
+ }
+ 
++void GameApp::onDirectCoopEnded()
++{
++	returnToMenu();
++	SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Online co-op", "The online session ended.", &EngineMain::instance().getSDLWindow());
++}
++
+ void GameApp::showTimeAttackResults(int hundreds, const std::vector<int>& otherTimes)
+ {
+ 	mCurrentState = State::TIME_ATTACK_RESULTS;
+diff --git a/Oxygen/sonic3air/source/sonic3air/menu/GameApp.h b/Oxygen/sonic3air/source/sonic3air/menu/GameApp.h
+index 747226dc418f6f3ade0a40c181661f6e792bf813..b5367701b53b90e1c17e19b16a1b76da8659e766 100644
+--- a/Oxygen/sonic3air/source/sonic3air/menu/GameApp.h
++++ b/Oxygen/sonic3air/source/sonic3air/menu/GameApp.h
+@@ -35,6 +35,7 @@ public:
+ 	virtual void render() override;
+ 
+ 	void onStartGame();
++	void onDirectCoopEnded();
+ 	void openTitleScreen();
+ 	void openMainMenu();
+ 	void openOptionsMenuInGame();
+@@ -76,6 +77,7 @@ private:
+ 	DrawerTexture mDisclaimerTexture;
+ 	float mDisclaimerVisibility = 0.0f;
+ 
++	bool mCanLeaveDirectCoop = false;
+ 	GameView* mGameView = nullptr;
+ 	GameMenuManager* mGameMenuManager = nullptr;
+ 	MenuBackground* mMenuBackground = nullptr;
+diff --git a/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.cpp b/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.cpp
+index 36250bfb0b5de5af9982b028ed42c407102cd67d..40487d0d1d3f943a366da4f6d09d83056c199de6 100644
+--- a/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.cpp
+@@ -24,6 +24,12 @@
+ #include "oxygen/engine/modding/ModManager.h"
+ #include "oxygen/helper/Utils.h"
+ 
++#ifdef PLATFORM_IOS
++#include "oxygen/network/netplay/NetplayManager.h"
++#include <arpa/inet.h>
++
++#endif
++
+ 
+ namespace mainmenu
+ {
+@@ -35,6 +41,7 @@ namespace mainmenu
+ 		OPTIONS		= 0x10,
+ 		EXTRAS		= 0x11,
+ 		MODS		= 0x12,
++		ONLINE_COOP = 0x13,
+ 		EXIT		= 0xff
+ 	};
+ }
+@@ -53,6 +60,9 @@ MainMenu::MainMenu(MenuBackground& menuBackground) :
+ 		mMenuEntries.addEntry("EXTRAS",		 mainmenu::EXTRAS);
+ 		mMenuEntries.addEntry("MODS",		 mainmenu::MODS);
+ 
++	#ifdef PLATFORM_IOS
++		mMenuEntries.addEntry("ONLINE CO-OP", mainmenu::ONLINE_COOP);
++	#endif
+ 	#if !defined(PLATFORM_ANDROID) && !defined(PLATFORM_IOS) && !defined(PLATFORM_WEB)
+ 		mMenuEntries.addEntry("EXIT",		 mainmenu::EXIT);
+ 	#endif
+@@ -135,6 +145,45 @@ void MainMenu::update(float timeElapsed)
+ 	// Don't react to input during transitions
+ 	if (mState == State::SHOW)
+ 	{
++#ifdef PLATFORM_IOS
++		NetplayManager& netplay = NetplayManager::instance();
++		if (mOnlineDialogOpen)
++		{
++			const auto choice = takeOnlineCoopChoice();
++			if (!choice.has_value())
++				return;
++			mOnlineDialogOpen = false;
++			if (choice->mAction == OnlineCoopChoice::Action::CANCEL)
++				return;
++
++			SDL_Window* window = &EngineMain::instance().getSDLWindow();
++			in_addr address{};
++			const bool joining = choice->mAction == OnlineCoopChoice::Action::JOIN;
++			if (joining && inet_pton(AF_INET, choice->mAddress.c_str(), &address) != 1)
++			{
++				SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Online co-op", "Enter a valid IPv4 address, such as 192.168.1.10.", window);
++			}
++			else if (!netplay.openDirectCoop(joining ? choice->mAddress.c_str() : nullptr))
++			{
++				SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Online co-op", "Could not open the network socket on this device.", window);
++			}
++			return;
++		}
++		if (netplay.isDirectCoop())
++		{
++			const auto& keys = InputManager::instance().getController(0);
++			if (netplay.directCoopEnded())
++			{
++				netplay.closeConnections();
++				SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Online co-op", "Could not join. Check the host address, network access, and game build.", &EngineMain::instance().getSDLWindow());
++			}
++			else if (keys.B.justPressed() || keys.Back.justPressed())
++			{
++				netplay.closeConnections();
++			}
++			return;
++		}
++#endif
+ 		// Update menu entries
+ 		const GameMenuEntries::UpdateResult result = mMenuEntries.update();
+ 		if (result != GameMenuEntries::UpdateResult::NONE)
+@@ -175,6 +224,21 @@ void MainMenu::update(float timeElapsed)
+ 						openMods();
+ 						break;
+ 
++#ifdef PLATFORM_IOS
++					case mainmenu::ONLINE_COOP:
++						if (!ModManager::instance().getActiveMods().empty() || EngineMain::getDelegate().useDeveloperFeatures())
++						{
++							SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Online co-op", "Disable active mods and developer mode before connecting.", &EngineMain::instance().getSDLWindow());
++						}
++						else
++						{
++							SDL_Window& window = EngineMain::instance().getSDLWindow();
++							mOnlineDialogOpen = openOnlineCoopDialog(window);
++							if (!mOnlineDialogOpen)
++								SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Online co-op", "Could not open the co-op menu. Please try again.", &window);
++						}
++						break;
++#endif
+ 					case mainmenu::EXIT:
+ 						exitGame();
+ 						break;
+@@ -276,6 +340,16 @@ void MainMenu::render()
+ 		}
+ 	}
+ 
++#ifdef PLATFORM_IOS
++	if (NetplayManager::instance().isDirectCoop())
++	{
++		const char* status = NetplayManager::instance().getNetplayHost() != nullptr ? "Waiting for Tails (UDP 28840)" : "Connecting to host...";
++		drawer.drawRect(Recti(78, 72, 244, 54), Color(0.05f, 0.12f, 0.25f, 0.95f));
++		drawer.printText(global::mOxyfontRegular, Recti(78, 81, 244, 12), status, 5);
++		drawer.printText(global::mOxyfontSmall, Recti(78, 104, 244, 12), "Press B to cancel", 5);
++	}
++#endif
++
+ 	// Version info
+ 	{
+ 		// Make place for FPS display if it's shown
+diff --git a/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.h b/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.h
+index f3d3e05443e27896d0c5fef046658e45533d5093..41b883e1c3539c5a902164e4101768899bb06aa4 100644
+--- a/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.h
++++ b/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.h
+@@ -12,6 +12,19 @@
+ 
+ class MenuBackground;
+ 
++#ifdef PLATFORM_IOS
++#include <optional>
++
++struct OnlineCoopChoice
++{
++	enum class Action { CANCEL, HOST, JOIN };
++	Action mAction;
++	std::string mAddress;
++};
++bool openOnlineCoopDialog(SDL_Window& window);
++std::optional<OnlineCoopChoice> takeOnlineCoopChoice();
++#endif
++
+ 
+ class MainMenu : public GameMenuBase
+ {
+@@ -58,5 +71,8 @@ private:
+ 	MenuBackground* mMenuBackground = nullptr;
+ 	GameMenuEntries mMenuEntries;
+ 
++#ifdef PLATFORM_IOS
++	bool mOnlineDialogOpen = false;
++#endif
+ 	State mState = State::INACTIVE;
+ };
