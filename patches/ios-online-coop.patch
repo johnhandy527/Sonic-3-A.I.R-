@@ -424,10 +424,57 @@ index 6eb22066ed4d214c4d840f27bf54783f4dd74102..e50a9bec17b1031bb817c9c585ce2b09
  struct StartGamePacket : public highlevel::PacketBase
  {
 diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air.xcodeproj/project.pbxproj b/Oxygen/sonic3air/build/_xcode/sonic3air.xcodeproj/project.pbxproj
-index 72ded401a6becc9badf0083de91efe88831ed57e..32ca95fe13e6ecf1d683d1f4d4ad19c78657bc8c 100644
+index 72ded401a6becc9badf0083de91efe88831ed57e..7b7d07636c013ee5676ee4f89f1d501093fd7f71 100644
 --- a/Oxygen/sonic3air/build/_xcode/sonic3air.xcodeproj/project.pbxproj
 +++ b/Oxygen/sonic3air/build/_xcode/sonic3air.xcodeproj/project.pbxproj
-@@ -1720,7 +1720,7 @@
+@@ -468,9 +468,6 @@
+ 		9E49B9BE260C31B300719EC5 /* OxygenMenu.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 9E49B9B8260C31B300719EC5 /* OxygenMenu.cpp */; };
+ 		9E49B9BF260C31B300719EC5 /* OxygenMenu.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 9E49B9B8260C31B300719EC5 /* OxygenMenu.cpp */; };
+ 		9E49B9C0260C31B300719EC5 /* OxygenMenu.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 9E49B9B8260C31B300719EC5 /* OxygenMenu.cpp */; };
+-		9E49B9C2260C31B300719EC5 /* MenuItems.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 9E49B9B9260C31B300719EC5 /* MenuItems.cpp */; };
+-		9E49B9C3260C31B300719EC5 /* MenuItems.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 9E49B9B9260C31B300719EC5 /* MenuItems.cpp */; };
+-		9E49B9C4260C31B300719EC5 /* MenuItems.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 9E49B9B9260C31B300719EC5 /* MenuItems.cpp */; };
+ 		9E49B9C6260C31B300719EC5 /* GameSetupScreen.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 9E49B9BC260C31B300719EC5 /* GameSetupScreen.cpp */; };
+ 		9E49B9C7260C31B300719EC5 /* GameSetupScreen.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 9E49B9BC260C31B300719EC5 /* GameSetupScreen.cpp */; };
+ 		9E49B9C8260C31B300719EC5 /* GameSetupScreen.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 9E49B9BC260C31B300719EC5 /* GameSetupScreen.cpp */; };
+@@ -495,7 +492,6 @@
+ 		9E5FD85627EC087300CD430A /* InputManager.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 9EC668C625D779C000A42FC2 /* InputManager.cpp */; };
+ 		9E5FD85827EC087E00CD430A /* OxygenMenu.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 9E49B9B8260C31B300719EC5 /* OxygenMenu.cpp */; };
+ 		9E5FD85927EC087E00CD430A /* GameSetupScreen.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 9E49B9BC260C31B300719EC5 /* GameSetupScreen.cpp */; };
+-		9E5FD85A27EC087E00CD430A /* MenuItems.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 9E49B9B9260C31B300719EC5 /* MenuItems.cpp */; };
+ 		9E5FD85B27EC088500CD430A /* ModManager.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 9EB2F80A249679D5007482F3 /* ModManager.cpp */; };
+ 		9E5FD85C27EC088500CD430A /* Mod.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 9EB2F80B249679D5007482F3 /* Mod.cpp */; };
+ 		9E5FD85D27EC089200CD430A /* SaveStateMenu.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 9E6E85B8245F89C400114DEB /* SaveStateMenu.cpp */; };
+@@ -1412,6 +1408,28 @@
+ 		9EF862412AD626EA006EB284 /* CrowdControlClient.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 9EF8623F2AD626EA006EB284 /* CrowdControlClient.cpp */; };
+ 		9EF862432AD62823006EB284 /* CrowdControlClient.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 9EF8623F2AD626EA006EB284 /* CrowdControlClient.cpp */; };
+ 		9EF862442AD62828006EB284 /* CrowdControlClient.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 9EF8623F2AD626EA006EB284 /* CrowdControlClient.cpp */; };
++		01C6D9F34BF6AA3E80013575 /* ChipWritesAudioSource.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A36D88E85BF216B5A52AA19C /* ChipWritesAudioSource.cpp */; };
++		0BD1407062A1CD63CAF51C77 /* OxygenSettingsMenu.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 87922E62F41AD56CDDCA29FC /* OxygenSettingsMenu.cpp */; };
++		D45D189B8DEDE151A40FBCCA /* SimpleSelection.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 1F003A4654C32DAC8E01F310 /* SimpleSelection.cpp */; };
++		59FE9E2BD5E18E25AF62AB04 /* AudioMenu.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5998126C91002B14B532C9B9 /* AudioMenu.cpp */; };
++		0D2C7A36469760E0547B62E0 /* DisplayMenu.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 2005DA9306816249E88BFFFC /* DisplayMenu.cpp */; };
++		8D02949C431F25CCAEE196FB /* OxygenSideBar.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8762B820C974FFD56367E81E /* OxygenSideBar.cpp */; };
++		F5540BB6B469D4B1825FFAF2 /* UpscalerCollection.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 432E8B6EA163B7C8A9EB04BC /* UpscalerCollection.cpp */; };
++		1BD057D2CCD2FE15D2F2B43B /* UpscalerDefinition.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 2384EE1611A6E267BEA55CD8 /* UpscalerDefinition.cpp */; };
++		1C095A8766C3BA38442FDA60 /* JsonReader.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 11204B135E21E10A0914A865 /* JsonReader.cpp */; };
++		973569A0E973BA25BAC2415B /* JsonReaderWrapper.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 11021BF2C5990E4BE07FEFA7 /* JsonReaderWrapper.cpp */; };
++		B12551E146CE4351FC1CF447 /* TestExtension.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A7003AAE9EA0EC8294D43227 /* TestExtension.cpp */; };
++		271369438C8342EBC380C952 /* ScaledScreenRect.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 345AEB29E993B725732CAA5B /* ScaledScreenRect.cpp */; };
++		6E69C417D9316CA36C2FCE37 /* AppDebugWindow.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7B78C0AC21502B85A23BEBDB /* AppDebugWindow.cpp */; };
++		4FB493EE0DF388406EA3AA7A /* AudioPlaybackWindow.cpp in Sources */ = {isa = PBXBuildFile; fileRef = DCCAD42AA1B67C1D5ADC57E4 /* AudioPlaybackWindow.cpp */; };
++		28A8E1397B45ECD75AD19009 /* LouiButton.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CFF7B1707D5008432C63892A /* LouiButton.cpp */; };
++		0135D9A316BE58497CB4FF63 /* LouiDefinitions.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 86E6BE38631C73D9B30CA185 /* LouiDefinitions.cpp */; };
++		76641F650F7658425CCBACA9 /* LouiFontWrapper.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 25B80BF009B8425DAD437DE3 /* LouiFontWrapper.cpp */; };
++		426DA35FF87282E6F6672C3B /* LouiLabel.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 193551B724714103272D9D80 /* LouiLabel.cpp */; };
++		229C2C998171BDBB6EE7163C /* LouiScrollingController.cpp in Sources */ = {isa = PBXBuildFile; fileRef = B7BBCAB9B1C75734664B8163 /* LouiScrollingController.cpp */; };
++		75C6DFF2C45B45096DE6709A /* LouiVerticalLayout.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F971A7CA179FBE75806A4E74 /* LouiVerticalLayout.cpp */; };
++		761165CC2EC136D3309CBBA7 /* LouiWidget.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 97957276B21D0066A966179C /* LouiWidget.cpp */; };
++		78ADE2EC134676D59E820C1E /* AudioBindings.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 007BC82D640FBFD797CE2DC9 /* AudioBindings.cpp */; };
+ /* End PBXBuildFile section */
+ 
+ /* Begin PBXContainerItemProxy section */
+@@ -1720,7 +1738,7 @@
  		9E264FE3254B0A4D0000A100 /* application_manager.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = application_manager.h; sourceTree = "<group>"; };
  		9E264FE4254B0A4D0000A100 /* user_manager.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = user_manager.h; sourceTree = "<group>"; };
  		9E264FE5254B0A4D0000A100 /* relationship_manager.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = relationship_manager.h; sourceTree = "<group>"; };
@@ -436,7 +483,61 @@ index 72ded401a6becc9badf0083de91efe88831ed57e..32ca95fe13e6ecf1d683d1f4d4ad19c7
  		9E453AE425B91F500012BADC /* OpenGLTexture.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = OpenGLTexture.cpp; sourceTree = "<group>"; };
  		9E453AE525B91F500012BADC /* OpenGLTexture.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = OpenGLTexture.h; sourceTree = "<group>"; };
  		9E453AEC25B91F810012BADC /* GameLoader.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = GameLoader.cpp; sourceTree = "<group>"; };
-@@ -2296,22 +2296,22 @@
+@@ -1729,9 +1747,7 @@
+ 		9E49B9B0260C315500719EC5 /* ControlFlow.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ControlFlow.h; sourceTree = "<group>"; };
+ 		9E49B9B7260C31B300719EC5 /* GameSetupScreen.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = GameSetupScreen.h; sourceTree = "<group>"; };
+ 		9E49B9B8260C31B300719EC5 /* OxygenMenu.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = OxygenMenu.cpp; sourceTree = "<group>"; };
+-		9E49B9B9260C31B300719EC5 /* MenuItems.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = MenuItems.cpp; sourceTree = "<group>"; };
+ 		9E49B9BA260C31B300719EC5 /* OxygenMenu.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = OxygenMenu.h; sourceTree = "<group>"; };
+-		9E49B9BB260C31B300719EC5 /* MenuItems.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MenuItems.h; sourceTree = "<group>"; };
+ 		9E49B9BC260C31B300719EC5 /* GameSetupScreen.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = GameSetupScreen.cpp; sourceTree = "<group>"; };
+ 		9E5703D52999641400186F04 /* BitmapView.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = BitmapView.h; sourceTree = "<group>"; };
+ 		9E5703E52999645300186F04 /* BlitterHelper.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = BlitterHelper.h; sourceTree = "<group>"; };
+@@ -1979,7 +1995,7 @@
+ 		9E6E85A4245F89C400114DEB /* Geometry.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = Geometry.h; sourceTree = "<group>"; };
+ 		9E6E85A7245F89C400114DEB /* VideoOut.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = VideoOut.cpp; sourceTree = "<group>"; };
+ 		9E6E85A8245F89C400114DEB /* VideoOut.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = VideoOut.h; sourceTree = "<group>"; };
+-		9E6E85A9245F89C400114DEB /* EngineMain.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = EngineMain.cpp; sourceTree = "<group>"; };
++		9E6E85A9245F89C400114DEB /* EngineMain.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = ../../../oxygenengine/source/oxygen/engine/EngineMain.cpp; sourceTree = SOURCE_ROOT; };
+ 		9E6E85AC245F89C400114DEB /* ControlsIn.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = ControlsIn.cpp; sourceTree = "<group>"; };
+ 		9E6E85AE245F89C400114DEB /* InputRecorder.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = InputRecorder.cpp; sourceTree = "<group>"; };
+ 		9E6E85AF245F89C400114DEB /* InputRecorder.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = InputRecorder.h; sourceTree = "<group>"; };
+@@ -1995,7 +2011,7 @@
+ 		9E6E85BB245F89C400114DEB /* DebugSidePanelCategory.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = DebugSidePanelCategory.h; sourceTree = "<group>"; };
+ 		9E6E85BC245F89C400114DEB /* DebugSidePanel.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = DebugSidePanel.h; sourceTree = "<group>"; };
+ 		9E6E85BD245F89C400114DEB /* DebugLogView.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = DebugLogView.cpp; sourceTree = "<group>"; };
+-		9E6E85BE245F89C400114DEB /* EngineMain.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = EngineMain.h; sourceTree = "<group>"; };
++		9E6E85BE245F89C400114DEB /* EngineMain.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ../../../oxygenengine/source/oxygen/engine/EngineMain.h; sourceTree = SOURCE_ROOT; };
+ 		9E6E85BF245F89C400114DEB /* Configuration.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = Configuration.h; sourceTree = "<group>"; };
+ 		9E6E85C1245F89C400114DEB /* OggAudioSource.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = OggAudioSource.cpp; sourceTree = "<group>"; };
+ 		9E6E85C2245F89C400114DEB /* AudioCollection.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = AudioCollection.h; sourceTree = "<group>"; };
+@@ -2128,10 +2144,10 @@
+ 		9EB069A024807A9D0080AC49 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+ 		9EB069A124807A9D0080AC49 /* main.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
+ 		9EB069A324807A9D0080AC49 /* oxygenApp.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = oxygenApp.entitlements; sourceTree = "<group>"; };
+-		9EB2F80A249679D5007482F3 /* ModManager.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = ModManager.cpp; sourceTree = "<group>"; };
+-		9EB2F80B249679D5007482F3 /* Mod.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = Mod.cpp; sourceTree = "<group>"; };
+-		9EB2F80C249679D5007482F3 /* Mod.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = Mod.h; sourceTree = "<group>"; };
+-		9EB2F80D249679D5007482F3 /* ModManager.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ModManager.h; sourceTree = "<group>"; };
++		9EB2F80A249679D5007482F3 /* ModManager.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = ../../../oxygenengine/source/oxygen/engine/modding/ModManager.cpp; sourceTree = SOURCE_ROOT; };
++		9EB2F80B249679D5007482F3 /* Mod.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = ../../../oxygenengine/source/oxygen/engine/modding/Mod.cpp; sourceTree = SOURCE_ROOT; };
++		9EB2F80C249679D5007482F3 /* Mod.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ../../../oxygenengine/source/oxygen/engine/modding/Mod.h; sourceTree = SOURCE_ROOT; };
++		9EB2F80D249679D5007482F3 /* ModManager.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ../../../oxygenengine/source/oxygen/engine/modding/ModManager.h; sourceTree = SOURCE_ROOT; };
+ 		9EB2F81724967A29007482F3 /* AudioSourceManager.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = AudioSourceManager.cpp; sourceTree = "<group>"; };
+ 		9EB2F81824967A2A007482F3 /* AudioSourceManager.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = AudioSourceManager.h; sourceTree = "<group>"; };
+ 		9EB2F81E24967A55007482F3 /* ApplicationContextMenu.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = ApplicationContextMenu.cpp; sourceTree = "<group>"; };
+@@ -2281,8 +2297,8 @@
+ 		9EBAFBEF2980D6EF004F13AA /* PragmaSplitter.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = PragmaSplitter.cpp; sourceTree = "<group>"; };
+ 		9EBAFBF02980D6EF004F13AA /* QuickDataHasher.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = QuickDataHasher.h; sourceTree = "<group>"; };
+ 		9EBAFBF62980DF01004F13AA /* PackageBuilder.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = PackageBuilder.h; sourceTree = "<group>"; };
+-		9EBAFBF72980DF01004F13AA /* CommandForwarder.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = CommandForwarder.cpp; sourceTree = "<group>"; };
+-		9EBAFBF82980DF01004F13AA /* CommandForwarder.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = CommandForwarder.h; sourceTree = "<group>"; };
++		9EBAFBF72980DF01004F13AA /* CommandForwarder.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = ../../../oxygenengine/source/oxygen/platform/CommandForwarder.cpp; sourceTree = SOURCE_ROOT; };
++		9EBAFBF82980DF01004F13AA /* CommandForwarder.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ../../../oxygenengine/source/oxygen/platform/CommandForwarder.h; sourceTree = SOURCE_ROOT; };
+ 		9EBAFBF92980DF01004F13AA /* PackageBuilder.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = PackageBuilder.cpp; sourceTree = "<group>"; };
+ 		9EBAFC052980DFA2004F13AA /* RumbleEffectQueue.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = RumbleEffectQueue.cpp; sourceTree = "<group>"; };
+ 		9EBAFC062980DFA2004F13AA /* RumbleEffectQueue.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = RumbleEffectQueue.h; sourceTree = "<group>"; };
+@@ -2296,22 +2312,22 @@
  		9EBAFC212980DFFA004F13AA /* PlatformFunctions.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = PlatformFunctions.h; sourceTree = "<group>"; };
  		9EBAFC312980E062004F13AA /* OpenGLShader.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = OpenGLShader.cpp; sourceTree = "<group>"; };
  		9EBAFC322980E062004F13AA /* OpenGLShader.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = OpenGLShader.h; sourceTree = "<group>"; };
@@ -475,7 +576,57 @@ index 72ded401a6becc9badf0083de91efe88831ed57e..32ca95fe13e6ecf1d683d1f4d4ad19c7
  		9EC1F77C281788520073C39E /* CoreAudio.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreAudio.framework; path = System/Library/Frameworks/CoreAudio.framework; sourceTree = SDKROOT; };
  		9EC1F78128178BC40073C39E /* AudioToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AudioToolbox.framework; path = System/Library/Frameworks/AudioToolbox.framework; sourceTree = SDKROOT; };
  		9EC1F78628178C450073C39E /* ForceFeedback.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ForceFeedback.framework; path = System/Library/Frameworks/ForceFeedback.framework; sourceTree = SDKROOT; };
-@@ -4341,8 +4341,8 @@
+@@ -2432,8 +2448,30 @@
+ 		9EF862352AD62656006EB284 /* DebugTracking.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = DebugTracking.cpp; sourceTree = "<group>"; };
+ 		9EF862362AD62656006EB284 /* DebugTracking.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = DebugTracking.h; sourceTree = "<group>"; };
+ 		9EF8623C2AD6267A006EB284 /* StdHelpers.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = StdHelpers.h; sourceTree = "<group>"; };
+-		9EF8623E2AD626EA006EB284 /* CrowdControlClient.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = CrowdControlClient.h; sourceTree = "<group>"; };
+-		9EF8623F2AD626EA006EB284 /* CrowdControlClient.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = CrowdControlClient.cpp; sourceTree = "<group>"; };
++		9EF8623E2AD626EA006EB284 /* CrowdControlClient.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ../../../oxygenengine/source/oxygen/network/crowdcontrol/CrowdControlClient.h; sourceTree = SOURCE_ROOT; };
++		9EF8623F2AD626EA006EB284 /* CrowdControlClient.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = ../../../oxygenengine/source/oxygen/network/crowdcontrol/CrowdControlClient.cpp; sourceTree = SOURCE_ROOT; };
++		A36D88E85BF216B5A52AA19C /* ChipWritesAudioSource.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = application/audio/ChipWritesAudioSource.cpp; sourceTree = "<group>"; };
++		87922E62F41AD56CDDCA29FC /* OxygenSettingsMenu.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = application/menu/settings/OxygenSettingsMenu.cpp; sourceTree = "<group>"; };
++		1F003A4654C32DAC8E01F310 /* SimpleSelection.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = application/menu/settings/SimpleSelection.cpp; sourceTree = "<group>"; };
++		5998126C91002B14B532C9B9 /* AudioMenu.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = application/menu/settings/submenus/AudioMenu.cpp; sourceTree = "<group>"; };
++		2005DA9306816249E88BFFFC /* DisplayMenu.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = application/menu/settings/submenus/DisplayMenu.cpp; sourceTree = "<group>"; };
++		8762B820C974FFD56367E81E /* OxygenSideBar.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = application/menu/sidebar/OxygenSideBar.cpp; sourceTree = "<group>"; };
++		432E8B6EA163B7C8A9EB04BC /* UpscalerCollection.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = drawing/upscaler/UpscalerCollection.cpp; sourceTree = "<group>"; };
++		2384EE1611A6E267BEA55CD8 /* UpscalerDefinition.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = drawing/upscaler/UpscalerDefinition.cpp; sourceTree = "<group>"; };
++		11204B135E21E10A0914A865 /* JsonReader.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = extensions/jsonreader/JsonReader.cpp; sourceTree = "<group>"; };
++		11021BF2C5990E4BE07FEFA7 /* JsonReaderWrapper.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = extensions/jsonreader/JsonReaderWrapper.cpp; sourceTree = "<group>"; };
++		A7003AAE9EA0EC8294D43227 /* TestExtension.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = extensions/test/TestExtension.cpp; sourceTree = "<group>"; };
++		345AEB29E993B725732CAA5B /* ScaledScreenRect.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = helper/ScaledScreenRect.cpp; sourceTree = "<group>"; };
++		7B78C0AC21502B85A23BEBDB /* AppDebugWindow.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = menu/devmode/windows/AppDebugWindow.cpp; sourceTree = "<group>"; };
++		DCCAD42AA1B67C1D5ADC57E4 /* AudioPlaybackWindow.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = menu/devmode/windows/AudioPlaybackWindow.cpp; sourceTree = "<group>"; };
++		CFF7B1707D5008432C63892A /* LouiButton.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = menu/loui/LouiButton.cpp; sourceTree = "<group>"; };
++		86E6BE38631C73D9B30CA185 /* LouiDefinitions.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = menu/loui/LouiDefinitions.cpp; sourceTree = "<group>"; };
++		25B80BF009B8425DAD437DE3 /* LouiFontWrapper.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = menu/loui/LouiFontWrapper.cpp; sourceTree = "<group>"; };
++		193551B724714103272D9D80 /* LouiLabel.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = menu/loui/LouiLabel.cpp; sourceTree = "<group>"; };
++		B7BBCAB9B1C75734664B8163 /* LouiScrollingController.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = menu/loui/LouiScrollingController.cpp; sourceTree = "<group>"; };
++		F971A7CA179FBE75806A4E74 /* LouiVerticalLayout.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = menu/loui/LouiVerticalLayout.cpp; sourceTree = "<group>"; };
++		97957276B21D0066A966179C /* LouiWidget.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = menu/loui/LouiWidget.cpp; sourceTree = "<group>"; };
++		007BC82D640FBFD797CE2DC9 /* AudioBindings.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = simulation/bindings/AudioBindings.cpp; sourceTree = "<group>"; };
+ /* End PBXFileReference section */
+ 
+ /* Begin PBXFrameworksBuildPhase section */
+@@ -2760,8 +2798,6 @@
+ 			children = (
+ 				9E49B9BC260C31B300719EC5 /* GameSetupScreen.cpp */,
+ 				9E49B9B7260C31B300719EC5 /* GameSetupScreen.h */,
+-				9E49B9B9260C31B300719EC5 /* MenuItems.cpp */,
+-				9E49B9BB260C31B300719EC5 /* MenuItems.h */,
+ 				9E49B9B8260C31B300719EC5 /* OxygenMenu.cpp */,
+ 				9E49B9BA260C31B300719EC5 /* OxygenMenu.h */,
+ 			);
+@@ -2817,6 +2853,7 @@
+ 		9E6E7A3E245F722F00114DEB = {
+ 			isa = PBXGroup;
+ 			children = (
++				582778EA8B5751BAEAE32F86 /* Oxygen engine sources */,
+ 				9EA8F28127E2CE2C006D5226 /* Dependencies */,
+ 				9E6E7A49245F722F00114DEB /* sonic3air_MacApp */,
+ 				9E64752627DB059600612BC4 /* sonic3air_iosApp */,
+@@ -4341,8 +4378,8 @@
  				9EED6AA02D0525E5008FAA51 /* LICENSE.txt */,
  			);
  			name = imgui;
@@ -486,6 +637,104 @@ index 72ded401a6becc9badf0083de91efe88831ed57e..32ca95fe13e6ecf1d683d1f4d4ad19c7
  		};
  		9EF862312AD625F8006EB284 /* base */ = {
  			isa = PBXGroup;
+@@ -4370,6 +4407,36 @@
+ 			path = crowdcontrol;
+ 			sourceTree = "<group>";
+ 		};
++		582778EA8B5751BAEAE32F86 /* Oxygen engine sources */ = {
++			isa = PBXGroup;
++			children = (
++				A36D88E85BF216B5A52AA19C /* ChipWritesAudioSource.cpp */,
++				87922E62F41AD56CDDCA29FC /* OxygenSettingsMenu.cpp */,
++				1F003A4654C32DAC8E01F310 /* SimpleSelection.cpp */,
++				5998126C91002B14B532C9B9 /* AudioMenu.cpp */,
++				2005DA9306816249E88BFFFC /* DisplayMenu.cpp */,
++				8762B820C974FFD56367E81E /* OxygenSideBar.cpp */,
++				432E8B6EA163B7C8A9EB04BC /* UpscalerCollection.cpp */,
++				2384EE1611A6E267BEA55CD8 /* UpscalerDefinition.cpp */,
++				11204B135E21E10A0914A865 /* JsonReader.cpp */,
++				11021BF2C5990E4BE07FEFA7 /* JsonReaderWrapper.cpp */,
++				A7003AAE9EA0EC8294D43227 /* TestExtension.cpp */,
++				345AEB29E993B725732CAA5B /* ScaledScreenRect.cpp */,
++				7B78C0AC21502B85A23BEBDB /* AppDebugWindow.cpp */,
++				DCCAD42AA1B67C1D5ADC57E4 /* AudioPlaybackWindow.cpp */,
++				CFF7B1707D5008432C63892A /* LouiButton.cpp */,
++				86E6BE38631C73D9B30CA185 /* LouiDefinitions.cpp */,
++				25B80BF009B8425DAD437DE3 /* LouiFontWrapper.cpp */,
++				193551B724714103272D9D80 /* LouiLabel.cpp */,
++				B7BBCAB9B1C75734664B8163 /* LouiScrollingController.cpp */,
++				F971A7CA179FBE75806A4E74 /* LouiVerticalLayout.cpp */,
++				97957276B21D0066A966179C /* LouiWidget.cpp */,
++				007BC82D640FBFD797CE2DC9 /* AudioBindings.cpp */,
++			);
++			name = "Oxygen engine sources";
++			path = ../../../oxygenengine/source/oxygen;
++			sourceTree = SOURCE_ROOT;
++		};
+ /* End PBXGroup section */
+ 
+ /* Begin PBXNativeTarget section */
+@@ -4665,7 +4732,6 @@
+ 				9E0C5E95247DD681000105D0 /* ResourcesCache.cpp in Sources */,
+ 				9E0C5E98247DD68B000105D0 /* LemonScriptRuntime.cpp in Sources */,
+ 				9E82C7C726BDFA3200ADDBD3 /* InputConfig.cpp in Sources */,
+-				9E49B9C3260C31B300719EC5 /* MenuItems.cpp in Sources */,
+ 				9EBAFB492980D63E004F13AA /* FontProcessor.cpp in Sources */,
+ 				9E0C5EC8247DD752000105D0 /* MemoryHexView.cpp in Sources */,
+ 				9E7525272A14584800158C14 /* TextInputHandler.cpp in Sources */,
+@@ -5190,7 +5256,6 @@
+ 				9E1D5FC92475733F003B1774 /* SkippableCutsceneWindow.cpp in Sources */,
+ 				9EF862412AD626EA006EB284 /* CrowdControlClient.cpp in Sources */,
+ 				9ECAAA1827D1C24E00A32EEF /* ConstantArray.cpp in Sources */,
+-				9E49B9C2260C31B300719EC5 /* MenuItems.cpp in Sources */,
+ 				9EBAFA862980D5E6004F13AA /* UnalignedMemory.cpp in Sources */,
+ 				9E75253C2A1458AE00158C14 /* DrawingUtils.cpp in Sources */,
+ 				9E1D5FCD2475733F003B1774 /* sn76489.cpp in Sources */,
+@@ -5349,6 +5414,28 @@
+ 			isa = PBXSourcesBuildPhase;
+ 			buildActionMask = 2147483647;
+ 			files = (
++				01C6D9F34BF6AA3E80013575 /* ChipWritesAudioSource.cpp in Sources */,
++				0BD1407062A1CD63CAF51C77 /* OxygenSettingsMenu.cpp in Sources */,
++				D45D189B8DEDE151A40FBCCA /* SimpleSelection.cpp in Sources */,
++				59FE9E2BD5E18E25AF62AB04 /* AudioMenu.cpp in Sources */,
++				0D2C7A36469760E0547B62E0 /* DisplayMenu.cpp in Sources */,
++				8D02949C431F25CCAEE196FB /* OxygenSideBar.cpp in Sources */,
++				F5540BB6B469D4B1825FFAF2 /* UpscalerCollection.cpp in Sources */,
++				1BD057D2CCD2FE15D2F2B43B /* UpscalerDefinition.cpp in Sources */,
++				1C095A8766C3BA38442FDA60 /* JsonReader.cpp in Sources */,
++				973569A0E973BA25BAC2415B /* JsonReaderWrapper.cpp in Sources */,
++				B12551E146CE4351FC1CF447 /* TestExtension.cpp in Sources */,
++				271369438C8342EBC380C952 /* ScaledScreenRect.cpp in Sources */,
++				6E69C417D9316CA36C2FCE37 /* AppDebugWindow.cpp in Sources */,
++				4FB493EE0DF388406EA3AA7A /* AudioPlaybackWindow.cpp in Sources */,
++				28A8E1397B45ECD75AD19009 /* LouiButton.cpp in Sources */,
++				0135D9A316BE58497CB4FF63 /* LouiDefinitions.cpp in Sources */,
++				76641F650F7658425CCBACA9 /* LouiFontWrapper.cpp in Sources */,
++				426DA35FF87282E6F6672C3B /* LouiLabel.cpp in Sources */,
++				229C2C998171BDBB6EE7163C /* LouiScrollingController.cpp in Sources */,
++				75C6DFF2C45B45096DE6709A /* LouiVerticalLayout.cpp in Sources */,
++				761165CC2EC136D3309CBBA7 /* LouiWidget.cpp in Sources */,
++				78ADE2EC134676D59E820C1E /* AudioBindings.cpp in Sources */,
+ 				9E0EFFA32B01C6E60078ACB6 /* GameMenuControlsDisplay.cpp in Sources */,
+ 				9EBAFAE82980D5E6004F13AA /* FileCrawler.cpp in Sources */,
+ 				9E5FD87627EC08CA00CD430A /* ZipFileProvider.cpp in Sources */,
+@@ -5607,7 +5694,6 @@
+ 				9E5FD85527EC087300CD430A /* InputRecorder.cpp in Sources */,
+ 				9EBAFAA22980D5E6004F13AA /* BinarySerializer.cpp in Sources */,
+ 				9E5FD84B27EC085100CD430A /* AudioSourceBase.cpp in Sources */,
+-				9E5FD85A27EC087E00CD430A /* MenuItems.cpp in Sources */,
+ 				9E75253E2A1458AE00158C14 /* DrawingUtils.cpp in Sources */,
+ 				9E5FD8A427EC098400CD430A /* LemonScriptProgram.cpp in Sources */,
+ 				9E5FD85027EC086100CD430A /* EngineMain.cpp in Sources */,
+@@ -5781,7 +5867,6 @@
+ 				9EB06A3424808A9D0080AC49 /* DebugSidePanelCategory.cpp in Sources */,
+ 				9EBAFB4A2980D63E004F13AA /* FontProcessor.cpp in Sources */,
+ 				9EB06A3524808A9D0080AC49 /* SaveStateMenu.cpp in Sources */,
+-				9E49B9C4260C31B300719EC5 /* MenuItems.cpp in Sources */,
+ 				9EB069B8248088B20080AC49 /* Preprocessor.cpp in Sources */,
+ 				9EBAFBFE2980DF01004F13AA /* CommandForwarder.cpp in Sources */,
+ 				9EB06A4F24808B2B0080AC49 /* ym2612.cpp in Sources */,
 diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/Info.plist b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/Info.plist
 index a2dd29df12a5a3901b2f1e780927ce6c7f41ab8a..ea79e0757dcbc41680cd8e7622ea535fc30651d0 100644
 --- a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/Info.plist
