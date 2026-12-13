@@ -55,16 +55,24 @@ The service introduces the two peers by exchanging their observed IPv4 addresses
 
 The iPhone and iPad app supports both landscape orientations.
 
-To add a Staff Ghost, copy a compatible Sonic 3 A.I.R. `.s3rec` replay into **Files → On My iPhone / iPad → Sonic 3 AIR → staff-ghosts**. The filename is the zone, act, and character category. For example:
+<!-- coderabbit-ai-generated:v1 -->
 
-| Time Attack category | Angel Island Act 1 filename |
+<!-- coderabbit-ai-generated-section:v1:6b4a97c613da6ff6b2df7f0ff12a34200b06dea5a031f5bd68cd5f810dedb387 -->
+
+To **make a Staff Ghost**, finish a Time Attack and choose **Save Staff Ghost** on the results screen. That saves the completed run as the reference for that act and character category, replacing the previous saved Staff Ghost for that selection. You can share the resulting `.s3rec` file from **Files → On My iPhone / iPad → Sonic 3 AIR → staff-ghosts**.
+
+To import a compatible replay, place it in the same folder using the game's replay prefix with the numbered run suffix removed. Examples for Angel Island Act 1:
+
+| Time Attack category | Staff Ghost filename |
 | --- | --- |
-| Sonic | `aiz1_sonic.s3rec` |
-| Sonic, Max Control | `aiz1_sonic_max.s3rec` |
-| Tails | `aiz1_tails.s3rec` |
-| Knuckles | `aiz1_knuckles.s3rec` |
+| Sonic | `zone01_aiz1_sonic.s3rec` |
+| Sonic, Max Control | `zone01_aiz1_sonic_max.s3rec` |
+| Tails | `zone01_aiz1_tails.s3rec` |
+| Knuckles | `zone01_aiz1_knuckles.s3rec` |
 
 Time Attack shows the ghost's target time when a replay matches the selected act and category. With **Time Attack Ghosts** enabled in Options, one ghost slot is used for the Staff Ghost. The results screen compares your time with its target separately from personal records.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 This build includes support for loading staff recordings. To bundle authorized recordings in a custom build, place the named files under `Oxygen/sonic3air/build/_xcode/data/staff-ghosts/` before archiving. A compatible file in the app's Files folder takes precedence.
 

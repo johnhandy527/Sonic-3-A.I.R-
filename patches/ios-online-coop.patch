@@ -1339,7 +1339,7 @@ index def5b915954522496ced75a3298be0c1e5059041..a96837361e73d8874cab8a5cb019d712
  	}
  }
 diff --git a/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp b/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp
-index 757ccf9323e94bad2b0cabad0711d36cf0629dac..6d80ed0b16da4d68fee2c6ebcca21544d09e4fb4 100644
+index 757ccf9323e94bad2b0cabad0711d36cf0629dac..ffe3462aeb036a29bad7ab1f4257c35e886c3af3 100644
 --- a/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp
 +++ b/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp
 @@ -19,6 +19,8 @@
@@ -1351,7 +1351,7 @@ index 757ccf9323e94bad2b0cabad0711d36cf0629dac..6d80ed0b16da4d68fee2c6ebcca21544
  
  
  namespace
-@@ -76,6 +78,56 @@ namespace
+@@ -76,6 +78,81 @@ namespace
  }
  
  
@@ -1405,10 +1405,35 @@ index 757ccf9323e94bad2b0cabad0711d36cf0629dac..6d80ed0b16da4d68fee2c6ebcca21544
 +	return mStaffGhost ? getHundreds(mStaffGhost->mTime) : -1;
 +}
 +
++bool PlayerRecorder::saveCurrentRunAsStaffGhost()
++{
++	if (mRecordingActive || mCurrentRecording.mFilename.empty() || mCurrentRecording.mFrames.empty())
++		return false;
++
++	std::wstring basename;
++	if (TimeAttackData::getSavePath(mCurrentRecording.mZoneAndAct, mCurrentRecording.mCategory, &basename).empty())
++		return false;
++
++	const std::wstring directory = Configuration::instance().mAppDataPath + L"staff-ghosts";
++	if (!FTX::FileSystem->isDirectory(directory) && !FTX::FileSystem->createDirectory(directory))
++		return false;
++
++	std::vector<uint8> buffer;
++	VectorBinarySerializer serializer(false, buffer);
++	if (!serializeRecording(serializer, mCurrentRecording))
++		return false;
++	const std::wstring target = directory + L"/" + basename + L".s3rec";
++	const std::wstring temporary = target + L".tmp";
++	if (FTX::FileSystem->saveFile(temporary, buffer) && FTX::FileSystem->renameFile(temporary, target))
++		return true;
++	FTX::FileSystem->removeFile(temporary);
++	return false;
++}
++
  std::wstring PlayerRecorder::getUnusedRecordingFilename(const std::wstring& path, const std::wstring& basename)
  {
  	// TODO: Initialize startup value from last session
-@@ -103,6 +155,7 @@ void PlayerRecorder::reset()
+@@ -103,6 +180,7 @@ void PlayerRecorder::reset()
  
  	mCurrentRecording.mFrames.clear();
  	mCurrentPlaybacks.clear();
@@ -1416,7 +1441,7 @@ index 757ccf9323e94bad2b0cabad0711d36cf0629dac..6d80ed0b16da4d68fee2c6ebcca21544
  }
  
  void PlayerRecorder::setEmulatorInterface(EmulatorInterface& emulatorInterface)
-@@ -120,6 +173,8 @@ void PlayerRecorder::initForDirectory(const std::wstring& directory, const std::
+@@ -120,6 +198,8 @@ void PlayerRecorder::initForDirectory(const std::wstring& directory, const std::
  	const std::wstring filename = getUnusedRecordingFilename(directory, recBaseFilename);
  	setCurrentDirectory(directory);
  	initRecording(filename, zoneAndAct, category);
@@ -1425,7 +1450,7 @@ index 757ccf9323e94bad2b0cabad0711d36cf0629dac..6d80ed0b16da4d68fee2c6ebcca21544
  
  	// Load entries from the time attack table
  	{
-@@ -170,8 +225,9 @@ void PlayerRecorder::initPlayback(const std::wstring& filename)
+@@ -170,8 +250,9 @@ void PlayerRecorder::initPlayback(const std::wstring& filename)
  		{
  			Recording& recording = vectorAdd(mCurrentPlaybacks);
  			recording.mFilename = filename;
@@ -1437,7 +1462,7 @@ index 757ccf9323e94bad2b0cabad0711d36cf0629dac..6d80ed0b16da4d68fee2c6ebcca21544
  
  			bool success = false;
  			VectorBinarySerializer serializer(true, buffer);
-@@ -211,6 +267,8 @@ void PlayerRecorder::onPostUpdateFrame()
+@@ -211,6 +292,8 @@ void PlayerRecorder::onPostUpdateFrame()
  		}
  
  		// Playback
@@ -1446,7 +1471,7 @@ index 757ccf9323e94bad2b0cabad0711d36cf0629dac..6d80ed0b16da4d68fee2c6ebcca21544
  		for (const Recording& recording : mCurrentPlaybacks)
  		{
  			updatePlayback(recording, frameNumber);
-@@ -378,7 +436,8 @@ void PlayerRecorder::updatePlayback(const Recording& recording, uint16 frameNumb
+@@ -378,7 +461,8 @@ void PlayerRecorder::updatePlayback(const Recording& recording, uint16 frameNumb
  
  	const uint8 character = (recording.mCategory >> 4) - 1;
  	const Vec2i velocity = (frameNumber > 0) ? (frame.mPosition - recording.mFrames[frameNumber-1].mPosition) : Vec2i(0, 1);
@@ -1456,7 +1481,7 @@ index 757ccf9323e94bad2b0cabad0711d36cf0629dac..6d80ed0b16da4d68fee2c6ebcca21544
  }
  
  bool PlayerRecorder::serializeRecording(VectorBinarySerializer& serializer, Recording& recording)
-@@ -408,6 +467,8 @@ bool PlayerRecorder::serializeRecording(VectorBinarySerializer& serializer, Reco
+@@ -408,6 +492,8 @@ bool PlayerRecorder::serializeRecording(VectorBinarySerializer& serializer, Reco
  	if (formatVersion >= 0x0106)
  	{
  		serializer.serializeArraySize(recording.mSettings);
@@ -1465,7 +1490,7 @@ index 757ccf9323e94bad2b0cabad0711d36cf0629dac..6d80ed0b16da4d68fee2c6ebcca21544
  		for (auto& pair : recording.mSettings)
  		{
  			serializer.serialize(pair.first);
-@@ -423,6 +484,8 @@ bool PlayerRecorder::serializeRecording(VectorBinarySerializer& serializer, Reco
+@@ -423,6 +509,8 @@ bool PlayerRecorder::serializeRecording(VectorBinarySerializer& serializer, Reco
  	// Meta data
  	serializer & recording.mZoneAndAct;
  	serializer & recording.mCategory;
@@ -1474,7 +1499,7 @@ index 757ccf9323e94bad2b0cabad0711d36cf0629dac..6d80ed0b16da4d68fee2c6ebcca21544
  
  	if (formatVersion < 0x0104)
  	{
-@@ -433,7 +496,11 @@ bool PlayerRecorder::serializeRecording(VectorBinarySerializer& serializer, Reco
+@@ -433,7 +521,11 @@ bool PlayerRecorder::serializeRecording(VectorBinarySerializer& serializer, Reco
  	// Number of frames
  	if (serializer.isReading())
  	{
@@ -1487,7 +1512,7 @@ index 757ccf9323e94bad2b0cabad0711d36cf0629dac..6d80ed0b16da4d68fee2c6ebcca21544
  		recording.mTime = (uint32)recording.mFrames.size();
  	}
  	else
-@@ -460,5 +527,5 @@ bool PlayerRecorder::serializeRecording(VectorBinarySerializer& serializer, Reco
+@@ -460,5 +552,5 @@ bool PlayerRecorder::serializeRecording(VectorBinarySerializer& serializer, Reco
  		serializer & frame.mFlags;
  	}
  
@@ -1495,7 +1520,7 @@ index 757ccf9323e94bad2b0cabad0711d36cf0629dac..6d80ed0b16da4d68fee2c6ebcca21544
 +	return !serializer.hasError();
  }
 diff --git a/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.h b/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.h
-index a0a4bc7a58e1f46631fdbb01c79c6c0d6941d76f..fb83d7181a3f79ede056a7436516e4fe95ceffc6 100644
+index a0a4bc7a58e1f46631fdbb01c79c6c0d6941d76f..a993fbd5c531d7b84e79c44fae2d63f5e2de0b19 100644
 --- a/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.h
 +++ b/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.h
 @@ -9,11 +9,13 @@
@@ -1512,15 +1537,16 @@ index a0a4bc7a58e1f46631fdbb01c79c6c0d6941d76f..fb83d7181a3f79ede056a7436516e4fe
  	static std::wstring getUnusedRecordingFilename(const std::wstring& path, const std::wstring& basename);
  
  public:
-@@ -32,6 +34,7 @@ public:
+@@ -32,6 +34,8 @@ public:
  	void onPostUpdateFrame();
  	bool onTimeAttackFinish(int& hundreds, std::vector<int>& otherTimes);
  
 +	int getStaffGhostHundreds() const;
++	bool saveCurrentRunAsStaffGhost();
  	inline void setMaxGhosts(int maxGhosts)  { mMaxGhosts = maxGhosts; }
  
  private:
-@@ -64,6 +67,7 @@ private:
+@@ -64,6 +68,7 @@ private:
  		int    mRank = 0;
  		uint32 mTime = 0;
  		bool   mVisible = true;
@@ -1528,7 +1554,7 @@ index a0a4bc7a58e1f46631fdbb01c79c6c0d6941d76f..fb83d7181a3f79ede056a7436516e4fe
  		size_t mIndex = 0;			// Only valid during playback
  		std::vector<Frame> mFrames;
  	};
-@@ -72,7 +76,8 @@ private:
+@@ -72,7 +77,8 @@ private:
  	void updateRecording(Recording& recording, uint16 frameNumber);
  	void updatePlayback(const Recording& recording, uint16 frameNumber);
  
@@ -1538,7 +1564,7 @@ index a0a4bc7a58e1f46631fdbb01c79c6c0d6941d76f..fb83d7181a3f79ede056a7436516e4fe
  
  private:
  	EmulatorInterface* mEmulatorInterface = nullptr;
-@@ -91,4 +96,5 @@ private:
+@@ -91,4 +97,5 @@ private:
  
  	Recording mCurrentRecording;
  	std::vector<Recording> mCurrentPlaybacks;
@@ -1887,10 +1913,51 @@ index 250306a8287afc5584293d60121bdfb084e5c00e..aeaf436ea3579741301f8cb754bccd96
  	uint16 mBestTimesForZoneAct = 0xffff;
  };
 diff --git a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackResultsMenu.cpp b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackResultsMenu.cpp
-index 9f999dc448cba7856daa0e7a788185120ed75c73..86a658deee9c9e14379efa343cc8c22d45559a65 100644
+index 9f999dc448cba7856daa0e7a788185120ed75c73..a343d6402624ae9c8a73a56b502ec4fd45ff7949 100644
 --- a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackResultsMenu.cpp
 +++ b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackResultsMenu.cpp
-@@ -123,6 +123,13 @@ void TimeAttackResultsMenu::render()
+@@ -10,6 +10,7 @@
+ #include "sonic3air/menu/TimeAttackResultsMenu.h"
+ #include "sonic3air/menu/GameApp.h"
+ #include "sonic3air/menu/SharedResources.h"
++#include "sonic3air/Game.h"
+ 
+ #include "oxygen/application/Application.h"
+ #include "oxygen/application/input/InputManager.h"
+@@ -42,8 +43,9 @@ void TimeAttackResultsMenu::onFadeIn()
+ 	// Build up menu structure
+ 	{
+ 		mMenuEntries.clear();
+-		mMenuEntries.reserve(2);
++		mMenuEntries.reserve(3);
+ 		mMenuEntries.addEntry("Retry", 0);
++		mMenuEntries.addEntry("Save Staff Ghost", 2);
+ 		mMenuEntries.addEntry("Exit", 1);
+ 	}
+ 	mMenuEntries.mSelectedEntryIndex = 0;
+@@ -92,6 +94,21 @@ void TimeAttackResultsMenu::update(float timeElapsed)
+ 					GameApp::instance().returnToMenu();
+ 					break;
+ 				}
++
++				case 2:
++				{
++					if (Game::instance().getPlayerRecorder().saveCurrentRunAsStaffGhost())
++					{
++						mStaffGhostTime = mYourTime;
++						mMenuEntries.selected().mText = "Staff Ghost Saved";
++						playMenuSound(0xaf);
++					}
++					else
++					{
++						mMenuEntries.selected().mText = "Could Not Save Ghost";
++					}
++					break;
++				}
+ 			}
+ 		}
+ 		else if (keys.Y.justPressed())
+@@ -123,6 +140,13 @@ void TimeAttackResultsMenu::render()
  		const String text = String("Your time:   ") + formatTime(mYourTime, true);
  		drawer.printText(global::mSonicFontC, Vec2i(76 + std::min(roundToInt(mTime * 500) - 160, 0), 97), text, 1);
  
@@ -1904,6 +1971,15 @@ index 9f999dc448cba7856daa0e7a788185120ed75c73..86a658deee9c9e14379efa343cc8c22d
  		if (!mBetterTimes.empty())
  		{
  			const String text = (mBetterTimes.size() == 1) ? "Time to beat:" : "Times to beat:";
+@@ -162,7 +186,7 @@ void TimeAttackResultsMenu::render()
+ 			if ((int)line == mMenuEntries.mSelectedEntryIndex)
+ 				color = (std::fmod(FTX::getTime() * 2.0f, 1.0f) < 0.5f) ? Color::YELLOW : Color::WHITE;
+ 
+-			drawer.printText(global::mSonicFontC, Recti(46 + (int)line * 2, 150 + (int)line * 28, 0, 20), entry.mText, 4, color);
++			drawer.printText(global::mSonicFontC, Recti(46 + (int)line * 2, 146 + (int)line * 24, 0, 20), entry.mText, 4, color);
+ 		}
+ 	}
+ 
 diff --git a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackResultsMenu.h b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackResultsMenu.h
 index 1ecfcd8163528a833cadf3b67a6b64f5ccb67dfa..7d4d975bd9536dbdd0e7fc192de56dbf6aec2fa3 100644
 --- a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackResultsMenu.h
