@@ -1,22 +1,22 @@
 name: Direct internet probe
 
+# Host on the runner for a test in the opposite direction.
 on:
   workflow_dispatch:
   push:
     paths:
       - '.github/workflows/internet-direct-probe.yml'
-      - 'tests/internet_direct_probe.py'
 
 permissions:
   contents: read
 
 jobs:
-  guest:
+  host:
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - name: Connect test guest
+      - name: Connect test host
         env:
           PROBE_RUN_ID: ${{ github.run_id }}
-        run: python3 tests/internet_direct_probe.py guest "$PROBE_RUN_ID"
+        run: python3 tests/internet_direct_probe.py host "$PROBE_RUN_ID"
