@@ -1,0 +1,116 @@
+diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobbyIOS.h b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobbyIOS.h
+index e5bffbb..a0cbb3a 100644
+--- a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobbyIOS.h
++++ b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobbyIOS.h
+@@ -36,7 +36,46 @@ namespace
+         return session;
+     }
+ 
+-    void showRetroRooms(UIViewController* controller, NSData* data, NSError* error, bool competition)
++    void browseRetroLobby(UIViewController* controller, bool competition, bool joining = false);
++
++    // UIAlertAction dismisses its alert asynchronously before another can be presented.
++    void afterLobbyAlert(UIViewController* controller, dispatch_block_t next)
++    {
++        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
++            if (controller.presentedViewController)
++                sCoopChoice = OnlineCoopChoice{OnlineCoopChoice::Action::CANCEL, {}};
++            else
++                next();
++        });
++    }
++
++    void showJoinRooms(UIViewController* controller, const std::vector<retro_lobby::Room>& rooms,
++                       bool competition, bool failed)
++    {
++        NSString* message = failed ? @"Could not load matches. Refresh to try again." :
++            (rooms.empty() ? @"No compatible matches are available. Refresh to check again." :
++                             @"Select a match to join.");
++        UIAlertController* list = [UIAlertController alertControllerWithTitle:@"Join Match" message:message preferredStyle:UIAlertControllerStyleAlert];
++        for (const auto& room : rooms)
++        {
++            NSString* name = [NSString stringWithUTF8String:room.username.c_str()];
++            NSString* address = [NSString stringWithUTF8String:room.address.c_str()];
++            const uint16_t port = room.port;
++            [list addAction:[UIAlertAction actionWithTitle:name style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
++                sCoopChoice = OnlineCoopChoice{OnlineCoopChoice::Action::RETRO_JOIN, address.UTF8String ?: "", port, name.UTF8String ?: ""};
++            }]];
++        }
++        [list addAction:[UIAlertAction actionWithTitle:@"Refresh" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
++            afterLobbyAlert(controller, ^{ browseRetroLobby(controller, competition, true); });
++        }]];
++        [list addAction:[UIAlertAction actionWithTitle:@"Back" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
++            afterLobbyAlert(controller, ^{ browseRetroLobby(controller, competition); });
++        }]];
++        [list addAction:cancelAction()];
++        [controller presentViewController:list animated:YES completion:nil];
++    }
++
++    void showRetroRooms(UIViewController* controller, NSData* data, NSError* error, bool competition, bool joining)
+     {
+         std::vector<retro_lobby::Room> rooms;
+         bool failed = error || !data || data.length == 0 || data.length > 2 * 1024 * 1024;
+@@ -55,8 +94,13 @@ namespace
+             if (!failed)
+                 rooms = retro_lobby::findRooms(root, retroName().UTF8String, {}, competition);
+         }
+-        NSString* message = failed ? @"Could not load the lobby. Try again later." :
+-            (rooms.empty() ? @"No compatible iOS hosts are currently listed. Both players publish their IP address and UDP port in the public, unencrypted lobby. Some networks cannot connect directly." : @"Select an iOS host. Both players publish their IP address and UDP port in the public, unencrypted lobby. Some networks cannot connect directly.");
++        if (joining)
++        {
++            showJoinRooms(controller, rooms, competition, failed);
++            return;
++        }
++        NSString* message = failed ? @"Could not load the lobby. Choose Join Match to retry." :
++            @"Both players publish their IP address and UDP port in the public, unencrypted lobby. Some networks cannot connect directly.";
+         if (competition && !failed)
+             message = [message stringByAppendingString:@"\n\nChoose Grand Prix or Match Race with A. Press Start to leave."];
+         NSString* title = competition ? @"Online Competition • RetroArch lobby" : @"RetroArch lobby";
+@@ -66,33 +110,21 @@ namespace
+             [list addAction:[UIAlertAction actionWithTitle:@"Host public room" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+                 sCoopChoice = OnlineCoopChoice{OnlineCoopChoice::Action::RETRO_HOST, {}};
+             }]];
+-            for (const auto& room : rooms)
+-            {
+-                NSString* name = [NSString stringWithUTF8String:room.username.c_str()];
+-                NSString* address = [NSString stringWithUTF8String:room.address.c_str()];
+-                const uint16_t port = room.port;
+-                [list addAction:[UIAlertAction actionWithTitle:name style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+-                    sCoopChoice = OnlineCoopChoice{OnlineCoopChoice::Action::RETRO_JOIN, address.UTF8String ?: "", port, name.UTF8String ?: ""};
+-                }]];
+-            }
+         }
++        [list addAction:[UIAlertAction actionWithTitle:@"Join Match" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
++            afterLobbyAlert(controller, ^{ showJoinRooms(controller, rooms, competition, failed); });
++        }]];
+         if (!competition)
+         {
+             [list addAction:[UIAlertAction actionWithTitle:@"Manual connection" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+-                // Wait for UIKit to dismiss the rooms alert before showing another one.
+-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+-                    if (controller.presentedViewController)
+-                        sCoopChoice = OnlineCoopChoice{OnlineCoopChoice::Action::CANCEL, {}};
+-                    else
+-                        showManualCoopDialog(controller);
+-                });
++                afterLobbyAlert(controller, ^{ showManualCoopDialog(controller); });
+             }]];
+         }
+         [list addAction:cancelAction()];
+         [controller presentViewController:list animated:YES completion:nil];
+     }
+ 
+-    void browseRetroLobby(UIViewController* controller, bool competition)
++    void browseRetroLobby(UIViewController* controller, bool competition, bool joining)
+     {
+         dispatch_async(dispatch_get_main_queue(), ^{
+             if (controller.presentedViewController)
+@@ -113,7 +145,7 @@ namespace
+                     if (canceled) return;
+                     NSHTTPURLResponse* http = [response isKindOfClass:NSHTTPURLResponse.class] ? (NSHTTPURLResponse*)response : nil;
+                     NSError* resultError = (http.statusCode == 200 && [response.URL.host isEqualToString:@"lobby.libretro.com"]) ? error : [NSError errorWithDomain:@"RetroLobby" code:1 userInfo:nil];
+-                    [loading dismissViewControllerAnimated:YES completion:^{ showRetroRooms(controller, data, resultError, competition); }];
++                    [loading dismissViewControllerAnimated:YES completion:^{ showRetroRooms(controller, data, resultError, competition, joining); }];
+                 });
+             }];
+             weakTask = task;

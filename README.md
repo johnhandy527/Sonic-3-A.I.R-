@@ -12,7 +12,13 @@
 
 <!-- coderabbit-ai-generated-section:v1:a289f38ebf2f225a56eb224da0a3e2431c7f27c0b1d647829abce27dabb774bb -->
 
-This port builds Sonic 3 A.I.R. for arm64 iPhones and iPads. It adds online co-op and two-player Competition races, with rooms listed in the RetroArch lobby. The build applies the [iOS co-op patch](patches/ios-online-coop.patch) and [Competition patch](patches/ios-online-competition.patch) to a pinned [upstream Sonic 3 A.I.R. revision](https://github.com/Eukaryot/sonic3air/tree/e2891d639a31daaee2381102b18c8c9964ef3f10). The IPA does not include a ROM.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a9b240363c42526a951141c5bb63dd1d4489e6f0dcfc09d71af5c6d6e328b04f -->
+
+This port builds Sonic 3 A.I.R. for arm64 iPhones and iPads. It adds online co-op and two-player Competition races, with rooms listed in the RetroArch lobby. The build applies the [iOS co-op patch](patches/ios-online-coop.patch), [Competition patch](patches/ios-online-competition.patch), and [Join Match patch](patches/ios-join-match.patch) to a pinned [upstream Sonic 3 A.I.R. revision](https://github.com/Eukaryot/sonic3air/tree/e2891d639a31daaee2381102b18c8c9964ef3f10). The IPA does not include a ROM.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -44,7 +50,13 @@ On both devices, use the same IPA and compatible ROM. Disable developer mode and
 
 <!-- coderabbit-ai-generated-section:v1:84c7495bda3fe8859e854c416026618dd42f271d2bdd32db7b92759206c599eb -->
 
-- **RetroArch lobby:** Open **Online Co-op** to browse rooms automatically. Select an iOS host, or choose **Host public room** and wait for a player. This uses UDP hole punching without router port forwarding or address entry. Some networks block direct connections. The Sonic 3 A.I.R. server discovers each UDP address, and the public lobby publishes both players’ IP addresses and ports over unencrypted HTTP. Rooms may remain visible for up to 45 seconds after hosting stops. Pick **Manual connection** for the following options.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:b1dfb79767d807a91e13b2d80b535f77e354dc3f953f56b39efccf6e9e7a4377 -->
+
+- **RetroArch lobby:** Open **Online Co-op**. One player chooses **Host public room** and waits; the other chooses **Join Match**, then selects the host. Use **Refresh** to check for newly listed rooms. This uses UDP hole punching without router port forwarding or address entry. Some networks block direct connections. The Sonic 3 A.I.R. server discovers each UDP address, and the public lobby publishes both players’ IP addresses and ports over unencrypted HTTP. Rooms may remain visible for up to 45 seconds after hosting stops. Pick **Manual connection** for the following options.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -60,7 +72,13 @@ On both devices, use the same IPA and compatible ROM. Disable developer mode and
 ### Race online in Competition Mode
 
 1. Both players open **Online Competition** from the main menu. This opens the RetroArch lobby automatically.
-2. One player taps **Host public room**. The other selects that room. No address entry, relay, or router port forwarding is required.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:43dc7399a19ee27635cd87e33d6eec2b4a02e6c49c50b258a19211583b6f8069 -->
+
+2. One player taps **Host public room**. The other taps **Join Match** and selects that room. Tap **Refresh** to check for new rooms. No address entry, relay, or router port forwarding is required.
+
+<!-- /coderabbit-ai-generated:v1 -->
 3. Pick **Grand Prix** or **Match Race**. Each player uses their own controls, and both see the split screen. Press **A** to confirm choices and **Start** to leave.
 
 Competition rooms are separate from co-op rooms. Competition Time Attack is available from the local mode. The public lobby lists each player’s IP address and UDP port. Some networks block direct connections.
