@@ -1,0 +1,66 @@
+#include "RetroLobby.h"
+#include <cassert>
+#include <memory>
+#include <iostream>
+#include <iterator>
+
+static Json::Value parse(const std::string& text)
+{
+    Json::Value root;
+    Json::CharReaderBuilder builder;
+    std::unique_ptr<Json::CharReader> reader(builder.newCharReader());
+    std::string errors;
+    assert(reader->parse(text.data(), text.data() + text.size(), &root, &errors));
+    return root;
+}
+
+int main(int argc, char** argv)
+{
+    if (argc == 2 && std::string(argv[1]) == "--body")
+    {
+        std::cout << retro_lobby::announceBody("AIRiOS-12345678");
+        return 0;
+    }
+    if (argc == 2 && std::string(argv[1]) == "--find")
+    {
+        const std::string input((std::istreambuf_iterator<char>(std::cin)), std::istreambuf_iterator<char>());
+        const auto found = retro_lobby::findRooms(parse(input), "");
+        return found.size() == 1 && found[0].address == "203.0.113.9" ? 0 : 1;
+    }
+    if (argc == 2 && std::string(argv[1]) == "--response")
+    {
+        const std::string input((std::istreambuf_iterator<char>(std::cin)), std::istreambuf_iterator<char>());
+        return retro_lobby::acceptedResponse(200, "lobby.libretro.com", input) ? 0 : 1;
+    }
+    const std::string body = retro_lobby::announceBody("AIRiOS-12345678");
+    assert(body.find("username=AIRiOS-12345678&") == 0);
+    assert(body.find("port=28840&") != std::string::npos);
+    assert(body.find("frontend=Sonic3AIR%20iOS%20only&") != std::string::npos);
+    assert(body.find("player_count=1&") != std::string::npos);
+    assert(retro_lobby::announceBody("bad&port=1").empty());
+    assert(retro_lobby::acceptedResponse(200, "lobby.libretro.com", "status=OK\nid=123\n"));
+    assert(!retro_lobby::acceptedResponse(200, "example.com", "status=OK\n"));
+    assert(!retro_lobby::acceptedResponse(500, "lobby.libretro.com", "status=OK\n"));
+    assert(!retro_lobby::acceptedResponse(200, "lobby.libretro.com", "status=ERROR\n"));
+    assert(!retro_lobby::acceptedResponse(200, "lobby.libretro.com", std::string(65536, 'x')));
+    const std::string valid = R"({"fields":{"username":"AIRiOS-12345678","core_name":"Sonic3AIR-iOS-UDP","core_version":"26.08.15.0-ios1","frontend":"Sonic3AIR iOS only","game_name":"Sonic3AIR-iOS-only","game_crc":"00000000","host_method":0,"has_password":false,"port":28840,"ip":"203.0.113.9","player_count":1,"connectable":false}})";
+    assert(retro_lobby::findRooms(parse("[" + valid + "]"), "").size() == 1);
+    assert(retro_lobby::findRooms(parse("[" + valid + "]"), "AIRiOS-12345678").empty());
+    assert(retro_lobby::findRooms(parse("{}"), "").empty());
+    assert(retro_lobby::findRooms(parse("[1,null,{}, {\"fields\":[]} ]"), "").empty());
+    for (const auto& change : std::vector<std::pair<std::string, std::string>>{
+        {"Sonic3AIR-iOS-UDP", "RetroArch"}, {"26.08.15.0-ios1", "26.08.15.0-ios2"},
+        {"Sonic3AIR iOS only", "RetroArch"}, {"Sonic3AIR-iOS-only", "Other"}, {"00000000", "ffffffff"}, {"\"host_method\":0", "\"host_method\":3"}, {"\"has_password\":false", "\"has_password\":true"}, {"28840", "28841"},
+        {"203.0.113.9", "127.0.0.1"}, {"203.0.113.9", "224.0.0.1"},
+        {"203.0.113.9", "1.2.3.4.invalid"}, {"203.0.113.9", "10.1.2.3"}, {"203.0.113.9", "192.168.1.2"}, {"203.0.113.9", "172.16.0.1"}, {"203.0.113.9", "169.254.1.1"}, {"203.0.113.9", "100.64.0.1"}, {"AIRiOS-12345678", "bad\\nname"},
+        {"\"player_count\":1", "\"player_count\":2"}})
+    {
+        std::string invalid = valid;
+        invalid.replace(invalid.find(change.first), change.first.size(), change.second);
+        assert(retro_lobby::findRooms(parse("[" + invalid + "]"), "").empty());
+    }
+    std::string many = "[";
+    for (int i = 0; i < 30; ++i) { if (i) many += ','; many += valid; }
+    many += ']';
+    assert(retro_lobby::findRooms(parse(many), "").size() == 20);
+}

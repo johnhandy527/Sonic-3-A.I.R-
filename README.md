@@ -26,9 +26,18 @@ This port builds Sonic 3 A.I.R. for arm64 iPhones and iPads and adds two-player 
 
 On both devices, use the same IPA and compatible ROM. Disable developer mode and active mods.
 
-- **Quick Match:** Open **Online Co-op**, enter the public matchmaker hostname or IPv4 address, and tap **Quick Match**. The app remembers the address. When someone using the same build queues on that matchmaker, the app connects the devices directly. The player who queued first plays Sonic, and the other plays Tails. The match starts in Angel Island Act 1.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:70a2ed76a3eafd6a39d4bfa73615cce7f0ea044b86b1f05b2f79109d479aa80c -->
+
+- **RetroArch lobby:** Open **Online Co-op → RetroArch lobby**. Select an iOS host, or choose **Host public room** and wait for a player. The host must accept incoming UDP on port 28840. The lobby publishes the host’s public IP address and port over unencrypted HTTP; rooms may remain visible for up to 45 seconds after hosting stops. Only rooms from this iOS build are listed in the app.
+- **Quick Match:** Enter the same reachable matchmaker address on both devices and tap **Quick Match**. The player who queues first plays Sonic; the other plays Tails.
 - **Direct co-op:** One player taps **Host** and shares a reachable IPv4 address. The other enters it and taps **Join**. Direct hosting listens on UDP 28840. On the same Wi-Fi, allow Local Network access when iOS asks.
 - Press **B** to cancel while waiting or **Start** to leave during play.
+
+These options use direct connections. Unity Relay is not configured in this build.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ### Put a Quick Match queue online
 

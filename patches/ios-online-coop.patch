@@ -1056,7 +1056,7 @@ index 72ded40..ba6ff4d 100644
  				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
  				INFOPLIST_KEY_UISupportsDocumentBrowser = YES;
 diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/Info.plist b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/Info.plist
-index a2dd29d..e94f378 100644
+index a2dd29d..90a6709 100644
 --- a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/Info.plist
 +++ b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/Info.plist
 @@ -4,6 +4,7 @@
@@ -1067,20 +1067,31 @@ index a2dd29d..e94f378 100644
  		<string>UIInterfaceOrientationLandscapeLeft</string>
  		<string>UIInterfaceOrientationLandscapeRight</string>
  	</array>
-@@ -20,6 +21,8 @@
+@@ -20,6 +21,19 @@
  	</array>
  	<key>GCSupportsControllerUserInteraction</key>
  	<true/>
++	<key>NSAppTransportSecurity</key>
++	<dict>
++		<key>NSExceptionDomains</key>
++		<dict>
++			<key>lobby.libretro.com</key>
++			<dict>
++				<key>NSExceptionAllowsInsecureHTTPLoads</key>
++				<true/>
++			</dict>
++		</dict>
++	</dict>
 +	<key>NSLocalNetworkUsageDescription</key>
 +	<string>Connect to a friend on your local network for Sonic and Tails co-op.</string>
  	<key>UIFileSharingEnabled</key>
  	<true/>
  </dict>
 diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm
-index 4466dd8..fbfcf27 100644
+index 4466dd8..a675b88 100644
 --- a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm
 +++ b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm
-@@ -1,111 +1,157 @@
+@@ -1,111 +1,162 @@
 -//
 -//  main.m
 -//  sonic3air-ios
@@ -1172,6 +1183,8 @@ index 4466dd8..fbfcf27 100644
 -			loadedSettings = YES;
 +}
 +
++#include "RetroLobbyIOS.h"
++
 +bool openOnlineCoopDialog(SDL_Window& window)
 +{
 +	SDL_SysWMinfo info{};
@@ -1225,6 +1238,9 @@ index 4466dd8..fbfcf27 100644
 +	[menu addAction:[UIAlertAction actionWithTitle:@"Join" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
 +		NSString* address = [field.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
 +		sCoopChoice = OnlineCoopChoice{OnlineCoopChoice::Action::JOIN, address.UTF8String ?: ""};
++	}]];
++	[menu addAction:[UIAlertAction actionWithTitle:@"RetroArch lobby" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
++		browseRetroLobby(controller);
 +	}]];
 +	[menu addAction:cancelAction()];
 +	[controller presentViewController:menu animated:YES completion:nil];
@@ -1340,10 +1356,20 @@ index 60b08bc7d117e8cb74c7441c338b16da58124fbc..7f62a468da822f2e11781eca9a0a157e
  	gameProfile.mFullName = "Sonic 3 - Angel Island Revisited";
  
 diff --git a/Oxygen/sonic3air/source/sonic3air/EngineDelegate.cpp b/Oxygen/sonic3air/source/sonic3air/EngineDelegate.cpp
-index c1ad9757cc4946fe7ae1f02758560577085691d9..156bf5d09c788b222ddfbb6d33e233d39c09ece0 100644
+index c1ad975..212b6dc 100644
 --- a/Oxygen/sonic3air/source/sonic3air/EngineDelegate.cpp
 +++ b/Oxygen/sonic3air/source/sonic3air/EngineDelegate.cpp
-@@ -19,6 +19,8 @@
+@@ -11,6 +11,9 @@
+ #include "sonic3air/ConfigurationImpl.h"
+ #include "sonic3air/audio/AudioOut.h"
+ #include "sonic3air/menu/GameApp.h"
++#ifdef PLATFORM_IOS
++#include "sonic3air/menu/MainMenu.h"
++#endif
+ #include "sonic3air/menu/MenuBackground.h"
+ #include "sonic3air/menu/SharedResources.h"
+ #include "sonic3air/version.inc"
+@@ -19,6 +22,8 @@
  #endif
  
  #include "oxygen/application/Application.h"
@@ -1352,7 +1378,7 @@ index c1ad9757cc4946fe7ae1f02758560577085691d9..156bf5d09c788b222ddfbb6d33e233d3
  #include "oxygen/application/GameProfile.h"
  #include "oxygen/platform/CrashHandler.h"
  #include "oxygen/simulation/CodeExec.h"
-@@ -181,6 +183,11 @@ void EngineDelegate::onPreSaveStateLoad()
+@@ -181,6 +186,11 @@ void EngineDelegate::onPreSaveStateLoad()
  
  void EngineDelegate::onApplicationLostFocus()
  {
@@ -1364,11 +1390,14 @@ index c1ad9757cc4946fe7ae1f02758560577085691d9..156bf5d09c788b222ddfbb6d33e233d3
  	// Automatic pause on focus change can be quite annoying in the desktop version (especially for development), so activate it only on mobile
  #if defined(PLATFORM_ANDROID) || defined(PLATFORM_WEB) || defined(PLATFORM_IOS)
  	if (mGame.shouldPauseOnFocusLoss())
-@@ -212,7 +219,19 @@ void EngineDelegate::onActiveModsChanged()
+@@ -212,7 +222,22 @@ void EngineDelegate::onActiveModsChanged()
  
  void EngineDelegate::onStartNetplayGame(bool isHost)
  {
 -	mGame.startIntoDataSelect();
++#ifdef PLATFORM_IOS
++	stopRetroLobbyHosting();
++#endif
 +	if (NetplayManager::instance().isDirectCoop())
 +	{
 +		if (isHost)
@@ -1384,6 +1413,16 @@ index c1ad9757cc4946fe7ae1f02758560577085691d9..156bf5d09c788b222ddfbb6d33e233d3
 +	}
  	GameApp::instance().onStartGame();
  	GameApp::instance().getMenuBackground().setGameStartedMenu();
+ 
+@@ -223,6 +248,9 @@ void EngineDelegate::onStartNetplayGame(bool isHost)
+ 
+ void EngineDelegate::onStopNetplayGame(bool isHost)
+ {
++#ifdef PLATFORM_IOS
++	stopRetroLobbyHosting();
++#endif
+ 	mConfiguration.mActiveGameSettings = &mConfiguration.mLocalGameSettings;
+ }
  
 diff --git a/Oxygen/sonic3air/source/sonic3air/Game.cpp b/Oxygen/sonic3air/source/sonic3air/Game.cpp
 index def5b915954522496ced75a3298be0c1e5059041..a96837361e73d8874cab8a5cb019d71290ec77bd 100644
@@ -1813,7 +1852,7 @@ index 747226dc418f6f3ade0a40c181661f6e792bf813..c1ff3a59411a0c620bc9ef9c0e1e96cc
  	GameMenuManager* mGameMenuManager = nullptr;
  	MenuBackground* mMenuBackground = nullptr;
 diff --git a/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.cpp b/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.cpp
-index 36250bfb0b5de5af9982b028ed42c407102cd67d..d33facfa3954fc04f297f37567a41de7d12e4d2f 100644
+index 36250bf..423bd89 100644
 --- a/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.cpp
 +++ b/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.cpp
 @@ -24,6 +24,12 @@
@@ -1847,7 +1886,7 @@ index 36250bfb0b5de5af9982b028ed42c407102cd67d..d33facfa3954fc04f297f37567a41de7
  	#if !defined(PLATFORM_ANDROID) && !defined(PLATFORM_IOS) && !defined(PLATFORM_WEB)
  		mMenuEntries.addEntry("EXIT",		 mainmenu::EXIT);
  	#endif
-@@ -135,6 +145,59 @@ void MainMenu::update(float timeElapsed)
+@@ -135,6 +145,63 @@ void MainMenu::update(float timeElapsed)
  	// Don't react to input during transitions
  	if (mState == State::SHOW)
  	{
@@ -1872,7 +1911,7 @@ index 36250bfb0b5de5af9982b028ed42c407102cd67d..d33facfa3954fc04f297f37567a41de7
 +				return;
 +			}
 +			in_addr address{};
-+			const bool joining = choice->mAction == OnlineCoopChoice::Action::JOIN;
++			const bool joining = choice->mAction == OnlineCoopChoice::Action::JOIN || choice->mAction == OnlineCoopChoice::Action::RETRO_JOIN;
 +			if (joining && inet_pton(AF_INET, choice->mAddress.c_str(), &address) != 1)
 +			{
 +				SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Online co-op", "Enter a valid IPv4 address, such as 192.168.1.10.", window);
@@ -1880,6 +1919,10 @@ index 36250bfb0b5de5af9982b028ed42c407102cd67d..d33facfa3954fc04f297f37567a41de7
 +			else if (!netplay.openDirectCoop(joining ? choice->mAddress.c_str() : nullptr))
 +			{
 +				SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Online co-op", "Could not open the network socket on this device.", window);
++			}
++			else if (choice->mAction == OnlineCoopChoice::Action::RETRO_HOST)
++			{
++				startRetroLobbyHosting();
 +			}
 +			return;
 +		}
@@ -1907,7 +1950,7 @@ index 36250bfb0b5de5af9982b028ed42c407102cd67d..d33facfa3954fc04f297f37567a41de7
  		// Update menu entries
  		const GameMenuEntries::UpdateResult result = mMenuEntries.update();
  		if (result != GameMenuEntries::UpdateResult::NONE)
-@@ -175,6 +238,21 @@ void MainMenu::update(float timeElapsed)
+@@ -175,6 +242,21 @@ void MainMenu::update(float timeElapsed)
  						openMods();
  						break;
  
@@ -1929,7 +1972,7 @@ index 36250bfb0b5de5af9982b028ed42c407102cd67d..d33facfa3954fc04f297f37567a41de7
  					case mainmenu::EXIT:
  						exitGame();
  						break;
-@@ -276,6 +354,24 @@ void MainMenu::render()
+@@ -276,6 +358,24 @@ void MainMenu::render()
  		}
  	}
  
@@ -1955,10 +1998,10 @@ index 36250bfb0b5de5af9982b028ed42c407102cd67d..d33facfa3954fc04f297f37567a41de7
  	{
  		// Make place for FPS display if it's shown
 diff --git a/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.h b/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.h
-index f3d3e05443e27896d0c5fef046658e45533d5093..0bee50eb32b386b7df0d39488afdc0fba0c7177b 100644
+index f3d3e05..eb42688 100644
 --- a/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.h
 +++ b/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.h
-@@ -12,6 +12,20 @@
+@@ -12,6 +12,22 @@
  
  class MenuBackground;
  
@@ -1967,19 +2010,21 @@ index f3d3e05443e27896d0c5fef046658e45533d5093..0bee50eb32b386b7df0d39488afdc0fb
 +
 +struct OnlineCoopChoice
 +{
-+	enum class Action { CANCEL, HOST, JOIN, QUICK_MATCH };
++	enum class Action { CANCEL, HOST, JOIN, QUICK_MATCH, RETRO_HOST, RETRO_JOIN };
 +	Action mAction;
 +	std::string mAddress;
 +	uint16 mPort = 0;
 +};
 +bool openOnlineCoopDialog(SDL_Window& window);
 +std::optional<OnlineCoopChoice> takeOnlineCoopChoice();
++void startRetroLobbyHosting();
++void stopRetroLobbyHosting();
 +#endif
 +
  
  class MainMenu : public GameMenuBase
  {
-@@ -58,5 +72,8 @@ private:
+@@ -58,5 +74,8 @@ private:
  	MenuBackground* mMenuBackground = nullptr;
  	GameMenuEntries mMenuEntries;
  
@@ -2209,3 +2254,248 @@ index fe41447..46853ab 100644
  
  	InputManager::ControllerScheme& controller = mInputManager->accessController(0);
  	Configuration& config = Configuration::instance();
+diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobby.h b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobby.h
+new file mode 100644
+index 0000000..55b4315
+--- /dev/null
++++ b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobby.h
+@@ -0,0 +1,83 @@
++/* Part of Sonic 3 A.I.R., distributed under the GNU GPLv3. */
++#pragma once
++
++#include <arpa/inet.h>
++#include <cstdint>
++#include <string>
++#include <vector>
++#include "rmxbase/_jsoncpp/json/json.h"
++#include "sonic3air/version.inc"
++
++namespace retro_lobby
++{
++// This identifies this app's wire protocol, not a libretro core.
++static constexpr const char* CORE = "Sonic3AIR-iOS-UDP";
++static constexpr const char* FRONTEND = "Sonic3AIR iOS only";
++static constexpr const char* VERSION = BUILD_STRING "-ios1";
++static constexpr unsigned PORT = 28840;
++
++struct Room
++{
++    std::string username;
++    std::string address;
++};
++
++inline bool validName(const std::string& name)
++{
++    return !name.empty() && name.size() <= 32 &&
++        name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-") == std::string::npos;
++}
++
++inline std::string announceBody(const std::string& name)
++{
++    if (!validName(name)) return {};
++    return "username=" + name + "&core_name=" + CORE + "&core_version=" + VERSION +
++        "&game_name=Sonic3AIR-iOS-only&game_crc=00000000&port=28840&mitm_server=&has_password=0"
++        "&has_spectate_password=0&force_mitm=0&retroarch_version=ios-only&frontend=Sonic3AIR%20iOS%20only"
++        "&subsystem_name=&mitm_session=&player_count=1&spectator_count=0";
++}
++
++inline bool acceptedResponse(int status, const std::string& host, const std::string& body)
++{
++    return status == 200 && host == "lobby.libretro.com" && body.size() < 65536 && body.rfind("status=OK\n", 0) == 0;
++}
++
++inline std::vector<Room> findRooms(const Json::Value& root, const std::string& ownName)
++{
++    std::vector<Room> rooms;
++    if (!root.isArray() || root.size() > 10000)
++        return rooms;
++    for (const auto& item : root)
++    {
++        if (!item.isObject())
++            continue;
++        const Json::Value& f = item["fields"];
++        if (!f.isObject() || !f["core_name"].isString() || f["core_name"].asString() != CORE ||
++            !f["core_version"].isString() || f["core_version"].asString() != VERSION ||
++            !f["frontend"].isString() || f["frontend"].asString() != FRONTEND ||
++            !f["game_name"].isString() || f["game_name"].asString() != "Sonic3AIR-iOS-only" ||
++            !f["game_crc"].isString() || f["game_crc"].asString() != "00000000" ||
++            !f["host_method"].isUInt() || f["host_method"].asUInt() != 0 ||
++            !f["has_password"].isBool() || f["has_password"].asBool() ||
++            !f["port"].isUInt() || f["port"].asUInt() != PORT ||
++            !f["username"].isString() || !f["ip"].isString() ||
++            !f["player_count"].isUInt() || f["player_count"].asUInt() != 1)
++            continue;
++        const std::string name = f["username"].asString();
++        const std::string ip = f["ip"].asString();
++        in_addr address{};
++        if (!validName(name) || name == ownName ||
++            inet_pton(AF_INET, ip.c_str(), &address) != 1)
++            continue;
++        const uint32_t host = ntohl(address.s_addr);
++        if ((host >> 24) == 0 || (host >> 24) == 10 || (host >> 24) == 127 || (host >> 24) >= 224 ||
++            (host & 0xffc00000u) == 0x64400000u || (host & 0xfff00000u) == 0xac100000u ||
++            (host & 0xffff0000u) == 0xc0a80000u || (host & 0xffff0000u) == 0xa9fe0000u)
++            continue;
++        rooms.push_back({name, ip});
++        if (rooms.size() == 20)
++            break;
++    }
++    return rooms;
++}
++}
+diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobbyIOS.h b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobbyIOS.h
+new file mode 100644
+index 0000000..c515744
+--- /dev/null
++++ b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobbyIOS.h
+@@ -0,0 +1,150 @@
++/* Part of Sonic 3 A.I.R., distributed under the GNU GPLv3. */
++#pragma once
++#include "RetroLobby.h"
++#include <memory>
++
++namespace
++{
++    NSString* const RETRO_LIST = @"http://lobby.libretro.com/list/";
++    NSString* const RETRO_ADD = @"http://lobby.libretro.com/add";
++    NSString* sRetroName = nil;
++    dispatch_source_t sRetroTimer = nil;
++    NSURLSessionDataTask* sRetroHostTask = nil;
++    NSUInteger sRetroGeneration = 0;
++
++    NSString* retroName()
++    {
++        if (!sRetroName)
++            sRetroName = [@"AIRiOS-" stringByAppendingString:[NSUUID.UUID.UUIDString substringToIndex:8]];
++        return sRetroName;
++    }
++
++    NSURLSession* retroSession()
++    {
++        static NSURLSession* session = nil;
++        static dispatch_once_t once;
++        dispatch_once(&once, ^{
++            NSURLSessionConfiguration* config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
++            config.timeoutIntervalForRequest = 10;
++            config.timeoutIntervalForResource = 15;
++            config.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
++            session = [NSURLSession sessionWithConfiguration:config];
++        });
++        return session;
++    }
++
++    void showRetroRooms(UIViewController* controller, NSData* data, NSError* error)
++    {
++        std::vector<retro_lobby::Room> rooms;
++        bool failed = error || !data || data.length == 0 || data.length > 2 * 1024 * 1024;
++        if (!failed)
++        {
++            const char* start = static_cast<const char*>(data.bytes);
++            Json::Value root;
++            Json::CharReaderBuilder builder;
++            builder["collectComments"] = false;
++            builder["stackLimit"] = 64;
++            builder["failIfExtra"] = true;
++            builder["rejectDupKeys"] = true;
++            std::unique_ptr<Json::CharReader> reader(builder.newCharReader());
++            std::string errors;
++            failed = !reader->parse(start, start + data.length, &root, &errors) || !root.isArray();
++            if (!failed)
++                rooms = retro_lobby::findRooms(root, retroName().UTF8String);
++        }
++        NSString* message = failed ? @"Could not load the lobby. Try again later." :
++            (rooms.empty() ? @"No compatible iOS hosts are currently listed. Hosting publishes your IP address and UDP port in the public, unencrypted lobby." : @"Select an iOS host to join. Hosting publishes your IP address and UDP port in the public, unencrypted lobby.");
++        UIAlertController* list = [UIAlertController alertControllerWithTitle:@"RetroArch lobby" message:message preferredStyle:UIAlertControllerStyleAlert];
++        if (!failed)
++        {
++            [list addAction:[UIAlertAction actionWithTitle:@"Host public room" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
++                sCoopChoice = OnlineCoopChoice{OnlineCoopChoice::Action::RETRO_HOST, {}};
++            }]];
++            for (const auto& room : rooms)
++            {
++                NSString* name = [NSString stringWithUTF8String:room.username.c_str()];
++                NSString* address = [NSString stringWithUTF8String:room.address.c_str()];
++                [list addAction:[UIAlertAction actionWithTitle:name style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
++                    sCoopChoice = OnlineCoopChoice{OnlineCoopChoice::Action::RETRO_JOIN, address.UTF8String ?: ""};
++                }]];
++            }
++        }
++        [list addAction:cancelAction()];
++        [controller presentViewController:list animated:YES completion:nil];
++    }
++
++    void browseRetroLobby(UIViewController* controller)
++    {
++        // Let the first alert dismiss before presenting the loading alert.
++        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
++            if (controller.presentedViewController)
++            {
++                sCoopChoice = OnlineCoopChoice{OnlineCoopChoice::Action::CANCEL, {}};
++                return;
++            }
++            UIAlertController* loading = [UIAlertController alertControllerWithTitle:@"RetroArch lobby" message:@"Loading rooms..." preferredStyle:UIAlertControllerStyleAlert];
++            __block BOOL canceled = NO;
++            __block __weak NSURLSessionDataTask* weakTask = nil;
++            [loading addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:^(UIAlertAction*) {
++                canceled = YES;
++                [weakTask cancel];
++                sCoopChoice = OnlineCoopChoice{OnlineCoopChoice::Action::CANCEL, {}};
++            }]];
++            NSURLSessionDataTask* task = [retroSession() dataTaskWithURL:[NSURL URLWithString:RETRO_LIST] completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
++                dispatch_async(dispatch_get_main_queue(), ^{
++                    if (canceled) return;
++                    NSHTTPURLResponse* http = [response isKindOfClass:NSHTTPURLResponse.class] ? (NSHTTPURLResponse*)response : nil;
++                    NSError* resultError = (http.statusCode == 200 && [response.URL.host isEqualToString:@"lobby.libretro.com"]) ? error : [NSError errorWithDomain:@"RetroLobby" code:1 userInfo:nil];
++                    [loading dismissViewControllerAnimated:YES completion:^{ showRetroRooms(controller, data, resultError); }];
++                });
++            }];
++            weakTask = task;
++            [controller presentViewController:loading animated:YES completion:^{ [task resume]; }];
++        });
++    }
++
++    void announceRetroRoom(NSUInteger generation)
++    {
++        if (sRetroHostTask || generation != sRetroGeneration) return;
++        const std::string body = retro_lobby::announceBody(retroName().UTF8String ?: "");
++        NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:RETRO_ADD]];
++        request.HTTPMethod = @"POST";
++        [request setValue:@"application/x-www-form-urlencoded" forHTTPHeaderField:@"Content-Type"];
++        request.HTTPBody = [NSData dataWithBytes:body.data() length:body.size()];
++        sRetroHostTask = [retroSession() dataTaskWithRequest:request completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
++            dispatch_async(dispatch_get_main_queue(), ^{
++                if (generation != sRetroGeneration) return;
++                sRetroHostTask = nil;
++                NSHTTPURLResponse* http = [response isKindOfClass:NSHTTPURLResponse.class] ? (NSHTTPURLResponse*)response : nil;
++                // Rehosting quickly can hit the lobby's per-room rate limit; the next timer tick retries.
++                if (!error && http.statusCode == 429 && [response.URL.host isEqualToString:@"lobby.libretro.com"]) return;
++                const std::string text = data && data.length > 0 && data.length < 65536 ? std::string(static_cast<const char*>(data.bytes), data.length) : std::string();
++                const std::string host = response.URL.host.UTF8String ?: "";
++                if (error || !retro_lobby::acceptedResponse((int)http.statusCode, host, text))
++                {
++                    stopRetroLobbyHosting();
++                    NetplayManager::instance().closeConnections();
++                    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "RetroArch lobby", "Could not advertise this room. Try again later.", &EngineMain::instance().getSDLWindow());
++                }
++            });
++        }];
++        [sRetroHostTask resume];
++    }
++}
++
++void startRetroLobbyHosting()
++{
++    stopRetroLobbyHosting();
++    const NSUInteger generation = sRetroGeneration;
++    sRetroTimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
++    dispatch_source_set_timer(sRetroTimer, DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC, NSEC_PER_SEC);
++    dispatch_source_set_event_handler(sRetroTimer, ^{ announceRetroRoom(generation); });
++    dispatch_resume(sRetroTimer);
++}
++
++void stopRetroLobbyHosting()
++{
++    ++sRetroGeneration;
++    if (sRetroTimer) { dispatch_source_cancel(sRetroTimer); sRetroTimer = nil; }
++    if (sRetroHostTask) { [sRetroHostTask cancel]; sRetroHostTask = nil; }
++}
