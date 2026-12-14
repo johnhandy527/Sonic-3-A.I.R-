@@ -2499,3 +2499,66 @@ index 0000000..c515744
 +    if (sRetroTimer) { dispatch_source_cancel(sRetroTimer); sRetroTimer = nil; }
 +    if (sRetroHostTask) { [sRetroHostTask cancel]; sRetroHostTask = nil; }
 +}
+diff --git a/framework/external/sdl/SDL2/src/joystick/iphoneos/SDL_mfiaxis.h b/framework/external/sdl/SDL2/src/joystick/iphoneos/SDL_mfiaxis.h
+new file mode 100644
+index 0000000..b7cf7be
+--- /dev/null
++++ b/framework/external/sdl/SDL2/src/joystick/iphoneos/SDL_mfiaxis.h
+@@ -0,0 +1,21 @@
++/* Part of SDL, distributed under the zlib license. */
++#ifndef SDL_mfiaxis_h_
++#define SDL_mfiaxis_h_
++
++#include "SDL_stdinc.h"
++#include <string.h>
++
++/* GameController uses positive Y for up. SDL joystick axes use negative Y
++ * for up so that raw joystick bindings and game controller bindings agree. */
++static SDL_bool SDL_MFIIsLeftYAxis(const char *name)
++{
++    return name && (strcmp(name, "Left Thumbstick Y Axis") == 0 ||
++                    strcmp(name, "Direction Pad Y Axis") == 0);
++}
++
++static Sint16 SDL_MFIPhysicalAxisValue(const char *name, float value)
++{
++    return (Sint16)(value * (SDL_MFIIsLeftYAxis(name) ? -32767.0f : 32767.0f));
++}
++
++#endif
+diff --git a/framework/external/sdl/SDL2/src/joystick/iphoneos/SDL_mfijoystick.m b/framework/external/sdl/SDL2/src/joystick/iphoneos/SDL_mfijoystick.m
+index 6ff8e0e..75649eb 100644
+--- a/framework/external/sdl/SDL2/src/joystick/iphoneos/SDL_mfijoystick.m
++++ b/framework/external/sdl/SDL2/src/joystick/iphoneos/SDL_mfijoystick.m
+@@ -32,6 +32,9 @@
+ #include "../usb_ids.h"
+ 
+ #include "SDL_mfijoystick_c.h"
++#if TARGET_OS_IOS
++#include "SDL_mfiaxis.h"
++#endif
+ 
+ #ifndef SDL_EVENTS_DISABLED
+ #include "../../events/SDL_events_c.h"
+@@ -1167,7 +1170,11 @@ static void IOS_MFIJoystickUpdate(SDL_Joystick *joystick)
+                 Sint16 value;
+                 GCControllerElement *element = elements[key];
+                 if ([element isKindOfClass:[GCControllerAxisInput class]]) {
++#if TARGET_OS_IOS
++                    value = SDL_MFIPhysicalAxisValue([(NSString *)key UTF8String], [(GCControllerAxisInput *)element value]);
++#else
+                     value = (Sint16)([(GCControllerAxisInput *)element value] * 32767);
++#endif
+                 } else {
+                     value = (Sint16)([(GCControllerButtonInput *)element value] * 32767);
+                 }
+@@ -1873,7 +1880,9 @@ static SDL_bool IOS_JoystickGetGamepadMapping(int device_index, SDL_GamepadMappi
+                        [(NSString *)key isEqualToString:@"Direction Pad Y Axis"]) {
+                 out->lefty.kind = EMappingKind_Axis;
+                 out->lefty.target = axis;
++#if !TARGET_OS_IOS
+                 out->lefty.axis_reversed = SDL_TRUE;
++#endif
+             } else if ([(NSString *)key isEqualToString:@"Right Thumbstick X Axis"]) {
+                 out->rightx.kind = EMappingKind_Axis;
+                 out->rightx.target = axis;

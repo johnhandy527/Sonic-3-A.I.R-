@@ -33,6 +33,7 @@ jobs:
           scripts/prepare-source.sh
           python3 scripts/prepare-ios-data.py .build/sonic3air
           scripts/test-retro-lobby.sh .build/sonic3air
+          scripts/test-ios-controller-axis.sh .build/sonic3air
           if [[ -n "$SONIC_MATCHMAKER" ]]; then
             printf '%s\n' "$SONIC_MATCHMAKER" > .build/sonic3air/Oxygen/sonic3air/build/_xcode/data/matchmaking-host.txt
           fi
