@@ -95,6 +95,13 @@ def lookup(name, target=""):
     return None
 
 
+def classify_test_packet(data, sender, peer, expected):
+    """Recognize a test packet from the advertised IP, including a changed port."""
+    if peer is None or sender[0] != peer[0] or data != expected:
+        return "unrelated"
+    return "advertised" if sender == peer else "changed-port"
+
+
 def run(role, test_id):
     if not re.fullmatch(r"[0-9]{1,16}", test_id):
         raise ValueError("Invalid test ID")
@@ -115,6 +122,8 @@ def run(role, test_id):
         got_ping = False
         got_pong = False
         seen_other_ip = False
+        changed_port_seen = False
+        same_ip_other_packets = 0
         message = ("S3AIR-Internet-Test-" + test_id + "-").encode()
         punch = b"S3Q\x01\x06"
         while time.monotonic() < deadline:
@@ -130,13 +139,22 @@ def run(role, test_id):
                     if match[0] == own_ip:
                         raise RuntimeError("Both peers have the same public IP; separate networks not established")
                     seen_other_ip = True
-                    peer = match
+                    if not changed_port_seen or peer is None or match[0] != peer[0]:
+                        peer = match
             if peer:
                 sock.sendto(punch, peer)
                 sock.sendto(message + (b"H" if role == "host" else b"G"), peer)
             try:
                 data, sender = sock.recvfrom(1024)
-                if peer and sender == peer and data == message + (b"G" if role == "host" else b"H"):
+                result = classify_test_packet(data, sender, peer, message + (b"G" if role == "host" else b"H"))
+                if peer and sender[0] == peer[0] and result == "unrelated":
+                    same_ip_other_packets += 1
+                if result != "unrelated":
+                    if result == "changed-port":
+                        changed_port_seen = True
+                        # Diagnostic only: the production game does not do this.
+                        print("Test packet arrived from the advertised IP on a different port", flush=True)
+                        peer = sender
                     if role == "host":
                         got_ping = True
                         for _ in range(12):
@@ -149,7 +167,7 @@ def run(role, test_id):
                     return
             except socket.timeout:
                 pass
-        raise TimeoutError(f"Direct test incomplete (peer discovered: {seen_other_ip}, received: {got_ping or got_pong})")
+        raise TimeoutError(f"Direct test incomplete (peer discovered: {seen_other_ip}, received test packet: {got_ping or got_pong}, changed port: {changed_port_seen}, other packets from advertised IP: {same_ip_other_packets})")
 
 
 if __name__ == "__main__":
