@@ -30,8 +30,17 @@ with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock:
  sock.bind(('',28840));sock.settimeout(.5)
  origin=p.discover(sock)
  print('Sonic server reported a public address')
+ results=[]
  for name,port in [('stun.l.google.com',19302),('stun1.l.google.com',19302),('stun.cloudflare.com',3478)]:
   try:
    result=stun(sock,name,port)
+   results.append(result)
    print(name, 'same address:',result[0]==origin[0], 'same port:',result[1]==origin[1])
   except Exception as e: print(name, type(e).__name__)
+ again=p.discover(sock)
+ print('Original destination mapping remained stable:',again==origin)
+ if len(results)==3:
+  ports=[origin[1],*[v[1] for v in results]]
+  steps=[(b-a) % 65536 for a,b in zip(ports,ports[1:])]
+  print('Mappings allocate successive ports:', all(v==1 for v in steps))
+  print('Other three mappings use one port:', len(set(ports[1:]))==1)
