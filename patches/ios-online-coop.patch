@@ -293,7 +293,7 @@ index 5c4faf2970402b4bb15630f1c5154c10952efd6c..752aa4a89da945d49b843da6d462cf80
  	};
  
 diff --git a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.cpp b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.cpp
-index 2a068f7399bd75ce92ffe09fb9114c040f854caa..9c0e1b1941ad91925a929b05bb5df4ac144a4b56 100644
+index 2a068f7..2cc18dd 100644
 --- a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.cpp
 +++ b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.cpp
 @@ -16,10 +16,21 @@
@@ -318,7 +318,7 @@ index 2a068f7399bd75ce92ffe09fb9114c040f854caa..9c0e1b1941ad91925a929b05bb5df4ac
  	mConnectionManager(&mUDPSocket, nullptr, *this, network::HIGHLEVEL_PROTOCOL_VERSION_RANGE),
  	mExternalAddressQuery(mConnectionManager, USE_IPv6)
  {
-@@ -39,6 +50,173 @@ NetplayManager::~NetplayManager()
+@@ -39,6 +50,200 @@ NetplayManager::~NetplayManager()
  	closeConnections();
  }
  
@@ -329,6 +329,33 @@ index 2a068f7399bd75ce92ffe09fb9114c040f854caa..9c0e1b1941ad91925a929b05bb5df4ac
 +	if (hostIP != nullptr)
 +		mNetplayClient->connectDirectlyToHost(hostIP, DEFAULT_HOST_PORT);
 +	return true;
++}
++
++bool NetplayManager::openRetroCoop(const char* hostIP, uint16 hostPort)
++{
++	closeConnections();
++	Sockets::startupSockets();
++	const bool host = (hostIP == nullptr);
++	if (!host && hostPort != 0) mRetroPeer.set(hostIP, hostPort);
++	if ((!host && hostPort == 0) ||
++		!(host ? mUDPSocket.bindToPort(DEFAULT_HOST_PORT, Sockets::ProtocolFamily::IPv4)
++		       : mUDPSocket.bindToAnyPort(Sockets::ProtocolFamily::IPv4)))
++		return false;
++	mDirectCoop = true;
++	mRetroActive = true;
++	mRetroHost = host;
++	mRetroQueryPending = true;
++	mExternalAddressQuery.startQuery();
++	return true;
++}
++
++void NetplayManager::punchRetroPeer(const SocketAddress& peer)
++{
++	if (mRetroActive && mRetroHost && mRetroExternalPort != 0 && peer.isValid())
++	{
++		const uint8 punch[] = { 'S', '3', 'Q', 1, PUNCH };
++		mUDPSocket.sendData(punch, sizeof(punch), peer);
++	}
 +}
 +
 +bool NetplayManager::openQuickMatch(const SocketAddress& matchmaker)
@@ -480,7 +507,7 @@ index 2a068f7399bd75ce92ffe09fb9114c040f854caa..9c0e1b1941ad91925a929b05bb5df4ac
 +
 +bool NetplayManager::directCoopEnded() const
 +{
-+	if (mMatchState == MatchState::FAILED)
++	if (mRetroFailed || mMatchState == MatchState::FAILED)
 +		return true;
 +	if (!mDirectCoop)
 +		return false;
@@ -492,7 +519,7 @@ index 2a068f7399bd75ce92ffe09fb9114c040f854caa..9c0e1b1941ad91925a929b05bb5df4ac
  bool NetplayManager::setupAsHost(bool registerSessionAtServer, uint16 port)
  {
  	if (!restartConnection(true, port) || nullptr == mNetplayHost)
-@@ -72,7 +250,15 @@ void NetplayManager::closeConnections()
+@@ -72,7 +277,19 @@ void NetplayManager::closeConnections()
  	SAFE_DELETE(mNetplayHost);
  	SAFE_DELETE(mNetplayClient);
  	mExternalAddressQuery.reset();
@@ -505,18 +532,63 @@ index 2a068f7399bd75ce92ffe09fb9114c040f854caa..9c0e1b1941ad91925a929b05bb5df4ac
 +	mHasMatchTicket = false;
 +	mMatchRetry = mMatchSilence = mMatchElapsed = 0.0f;
 +	mDirectCoop = false;
++	mRetroActive = mRetroHost = mRetroFailed = mRetroQueryPending = false;
++	mRetroExternalPort = 0;
++	mRetroQueryAge = mRetroRefreshAge = 0.0f;
++	mRetroPeer.clear();
  }
  
  void NetplayManager::updateConnections(float deltaSeconds)
-@@ -82,6 +268,7 @@ void NetplayManager::updateConnections(float deltaSeconds)
+@@ -82,8 +299,48 @@ void NetplayManager::updateConnections(float deltaSeconds)
  
  	mConnectionManager.updateConnectionManager();
  
 +	updateMatch(deltaSeconds);
  	mExternalAddressQuery.updateQuery(deltaSeconds);
  
++	const bool retroPlaying = mRetroActive && ((mNetplayHost && mNetplayHost->getHostState() == NetplayHost::HostState::GAME_RUNNING) ||
++		(mNetplayClient && mNetplayClient->getState() == NetplayClient::State::GAME_RUNNING));
++	if (retroPlaying)
++	{
++		mRetroActive = mRetroQueryPending = false;
++		mExternalAddressQuery.reset();
++	}
++	if (mRetroActive && !mRetroFailed)
++	{
++		if (mRetroQueryPending)
++		{
++			mRetroQueryAge += deltaSeconds;
++			if (!mExternalAddressQuery.mRunning && !mExternalAddressQuery.mOwnExternalIP.empty() && mExternalAddressQuery.mOwnExternalPort != 0)
++			{
++				mRetroExternalPort = mExternalAddressQuery.mOwnExternalPort;
++				mRetroQueryPending = false;
++				mRetroRefreshAge = 0.0f;
++				if (mRetroHost && nullptr == mNetplayHost)
++					mNetplayHost = new NetplayHost(mConnectionManager, *this);
++				else if (!mRetroHost && nullptr == mNetplayClient)
++				{
++					mNetplayClient = new NetplayClient(mConnectionManager, *this);
++					mNetplayClient->connectDirectlyToHost(mRetroPeer.getIP(), mRetroPeer.getPort());
++				}
++			}
++			else if (mRetroQueryAge >= 8.0f)
++			{
++				mExternalAddressQuery.reset();
++				mRetroFailed = true;
++			}
++		}
++		else if ((mRetroRefreshAge += deltaSeconds) >= 10.0f)
++		{
++			mRetroRefreshAge = mRetroQueryAge = 0.0f;
++			mRetroQueryPending = true;
++			mExternalAddressQuery.startQuery();
++		}
++	}
++
  	if (nullptr != mNetplayHost)
-@@ -180,7 +367,7 @@ bool NetplayManager::onReceivedPacket(ReceivedPacketEvaluation& evaluation)
+ 	{
+ 		mNetplayHost->updateConnection(deltaSeconds);
+@@ -180,7 +437,7 @@ bool NetplayManager::onReceivedPacket(ReceivedPacketEvaluation& evaluation)
  	return false;
  }
  
@@ -525,7 +597,7 @@ index 2a068f7399bd75ce92ffe09fb9114c040f854caa..9c0e1b1941ad91925a929b05bb5df4ac
  {
  	closeConnections();
  	Sockets::startupSockets();
-@@ -190,7 +377,7 @@ bool NetplayManager::restartConnection(bool asHost, uint16 hostPort)
+@@ -190,7 +447,7 @@ bool NetplayManager::restartConnection(bool asHost, uint16 hostPort)
  	{
  		if (!mUDPSocket.bindToPort(hostPort, protocolFamily))
  		{
@@ -534,7 +606,7 @@ index 2a068f7399bd75ce92ffe09fb9114c040f854caa..9c0e1b1941ad91925a929b05bb5df4ac
  			return false;
  		}
  	}
-@@ -198,7 +385,7 @@ bool NetplayManager::restartConnection(bool asHost, uint16 hostPort)
+@@ -198,7 +455,7 @@ bool NetplayManager::restartConnection(bool asHost, uint16 hostPort)
  	{
  		if (!mUDPSocket.bindToAnyPort(protocolFamily))
  		{
@@ -543,7 +615,7 @@ index 2a068f7399bd75ce92ffe09fb9114c040f854caa..9c0e1b1941ad91925a929b05bb5df4ac
  			return false;
  		}
  	}
-@@ -212,6 +399,8 @@ bool NetplayManager::restartConnection(bool asHost, uint16 hostPort)
+@@ -212,6 +469,8 @@ bool NetplayManager::restartConnection(bool asHost, uint16 hostPort)
  		mNetplayClient = new NetplayClient(mConnectionManager, *this);
  	}
  
@@ -554,7 +626,7 @@ index 2a068f7399bd75ce92ffe09fb9114c040f854caa..9c0e1b1941ad91925a929b05bb5df4ac
  	return true;
  }
 diff --git a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.h b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.h
-index 7b868faf04693525d70508c178a205cc7517efb4..c24f534ffe7d91cda943a904da6f25faf111623c 100644
+index 7b868fa..4f184ff 100644
 --- a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.h
 +++ b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.h
 @@ -12,6 +12,7 @@
@@ -565,13 +637,18 @@ index 7b868faf04693525d70508c178a205cc7517efb4..c24f534ffe7d91cda943a904da6f25fa
  
  class ControlsIn;
  class NetplayClient;
-@@ -34,6 +35,17 @@ public:
+@@ -34,6 +35,22 @@ public:
  	inline NetplayClient* getNetplayClient()				{ return mNetplayClient; }
  	inline const ExternalAddressQuery& getExternalAddressQuery() const  { return mExternalAddressQuery; }
  
 +	static constexpr uint8 DIRECT_COOP_MODE = 1;
 +	static constexpr float DIRECT_COOP_TIMEOUT = 15.0f;
 +	bool openDirectCoop(const char* hostIP);
++	// Retro lobby uses address discovery and direct UDP hole punching.
++	bool openRetroCoop(const char* hostIP, uint16 hostPort);
++	uint16 getRetroExternalPort() const { return mRetroExternalPort; }
++	bool retroDiscoveryFailed() const { return mRetroFailed; }
++	void punchRetroPeer(const SocketAddress& peer);
 +	enum class MatchState { NONE, CONNECTING, SEARCHING, MATCHED, FAILED };
 +	static constexpr uint16 DEFAULT_MATCHMAKER_PORT = 28841;
 +	bool openQuickMatch(const SocketAddress& matchmaker);
@@ -583,7 +660,7 @@ index 7b868faf04693525d70508c178a205cc7517efb4..c24f534ffe7d91cda943a904da6f25fa
  	bool setupAsHost(bool registerSessionAtServer, uint16 port = DEFAULT_HOST_PORT);
  	void startJoinViaServer();
  	void startJoinDirect(std::string_view ip, uint16 port);
-@@ -53,12 +65,37 @@ protected:
+@@ -53,12 +70,45 @@ protected:
  	virtual bool onReceivedPacket(ReceivedPacketEvaluation& evaluation) override;
  
  private:
@@ -620,6 +697,14 @@ index 7b868faf04693525d70508c178a205cc7517efb4..c24f534ffe7d91cda943a904da6f25fa
  	ConnectionManager mConnectionManager;
  	bool mUseIPv6 = false;
 +	bool mDirectCoop = false;
++	bool mRetroActive = false;
++	bool mRetroHost = false;
++	bool mRetroFailed = false;
++	bool mRetroQueryPending = false;
++	uint16 mRetroExternalPort = 0;
++	float mRetroQueryAge = 0.0f;
++	float mRetroRefreshAge = 0.0f;
++	SocketAddress mRetroPeer;
  
  	NetplayHost* mNetplayHost = nullptr;
  	NetplayClient* mNetplayClient = nullptr;
@@ -1852,7 +1937,7 @@ index 747226dc418f6f3ade0a40c181661f6e792bf813..c1ff3a59411a0c620bc9ef9c0e1e96cc
  	GameMenuManager* mGameMenuManager = nullptr;
  	MenuBackground* mMenuBackground = nullptr;
 diff --git a/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.cpp b/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.cpp
-index 36250bf..423bd89 100644
+index 36250bf..ab27a5f 100644
 --- a/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.cpp
 +++ b/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.cpp
 @@ -24,6 +24,12 @@
@@ -1886,7 +1971,7 @@ index 36250bf..423bd89 100644
  	#if !defined(PLATFORM_ANDROID) && !defined(PLATFORM_IOS) && !defined(PLATFORM_WEB)
  		mMenuEntries.addEntry("EXIT",		 mainmenu::EXIT);
  	#endif
-@@ -135,6 +145,63 @@ void MainMenu::update(float timeElapsed)
+@@ -135,6 +145,69 @@ void MainMenu::update(float timeElapsed)
  	// Don't react to input during transitions
  	if (mState == State::SHOW)
  	{
@@ -1916,13 +2001,15 @@ index 36250bf..423bd89 100644
 +			{
 +				SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Online co-op", "Enter a valid IPv4 address, such as 192.168.1.10.", window);
 +			}
-+			else if (!netplay.openDirectCoop(joining ? choice->mAddress.c_str() : nullptr))
++			else
 +			{
-+				SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Online co-op", "Could not open the network socket on this device.", window);
-+			}
-+			else if (choice->mAction == OnlineCoopChoice::Action::RETRO_HOST)
-+			{
-+				startRetroLobbyHosting();
++				const bool retro = choice->mAction == OnlineCoopChoice::Action::RETRO_HOST || choice->mAction == OnlineCoopChoice::Action::RETRO_JOIN;
++				const bool opened = retro ? netplay.openRetroCoop(joining ? choice->mAddress.c_str() : nullptr, choice->mPort)
++				                          : netplay.openDirectCoop(joining ? choice->mAddress.c_str() : nullptr);
++				if (!opened)
++					SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Online co-op", "Could not open the network socket on this device.", window);
++				else if (retro)
++					startRetroLobbyHosting(joining ? choice->mRoomName.c_str() : nullptr);
 +			}
 +			return;
 +		}
@@ -1932,16 +2019,20 @@ index 36250bf..423bd89 100644
 +			if (netplay.directCoopEnded())
 +			{
 +				const auto match = netplay.getMatchState();
-+				const char* message = "Could not join. Check the host address, network access, and game build.";
-+				if (netplay.hasMatchPeer())
++				const char* message = "Could not join. The networks may not allow a direct connection, or the other player left.";
++				if (netplay.retroDiscoveryFailed())
++					message = "Could not discover a public UDP address. Check network access and try again.";
++				else if (netplay.hasMatchPeer())
 +					message = "Found a player, but could not connect directly. Try again or try a different network.";
 +				else if (match != NetplayManager::MatchState::NONE)
 +					message = "No match was made. Check the matchmaking server and try again.";
++				stopRetroLobbyHosting();
 +				netplay.closeConnections();
 +				SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Online co-op", message, &EngineMain::instance().getSDLWindow());
 +			}
 +			else if (keys.B.justPressed() || keys.Back.justPressed())
 +			{
++				stopRetroLobbyHosting();
 +				netplay.closeConnections();
 +			}
 +			return;
@@ -1950,7 +2041,7 @@ index 36250bf..423bd89 100644
  		// Update menu entries
  		const GameMenuEntries::UpdateResult result = mMenuEntries.update();
  		if (result != GameMenuEntries::UpdateResult::NONE)
-@@ -175,6 +242,21 @@ void MainMenu::update(float timeElapsed)
+@@ -175,6 +248,21 @@ void MainMenu::update(float timeElapsed)
  						openMods();
  						break;
  
@@ -1972,7 +2063,7 @@ index 36250bf..423bd89 100644
  					case mainmenu::EXIT:
  						exitGame();
  						break;
-@@ -276,6 +358,24 @@ void MainMenu::render()
+@@ -276,6 +364,24 @@ void MainMenu::render()
  		}
  	}
  
@@ -1998,10 +2089,10 @@ index 36250bf..423bd89 100644
  	{
  		// Make place for FPS display if it's shown
 diff --git a/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.h b/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.h
-index f3d3e05..eb42688 100644
+index f3d3e05..65544ed 100644
 --- a/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.h
 +++ b/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.h
-@@ -12,6 +12,22 @@
+@@ -12,6 +12,23 @@
  
  class MenuBackground;
  
@@ -2014,17 +2105,18 @@ index f3d3e05..eb42688 100644
 +	Action mAction;
 +	std::string mAddress;
 +	uint16 mPort = 0;
++	std::string mRoomName;
 +};
 +bool openOnlineCoopDialog(SDL_Window& window);
 +std::optional<OnlineCoopChoice> takeOnlineCoopChoice();
-+void startRetroLobbyHosting();
++void startRetroLobbyHosting(const char* target);
 +void stopRetroLobbyHosting();
 +#endif
 +
  
  class MainMenu : public GameMenuBase
  {
-@@ -58,5 +74,8 @@ private:
+@@ -58,5 +75,8 @@ private:
  	MenuBackground* mMenuBackground = nullptr;
  	GameMenuEntries mMenuEntries;
  
@@ -2256,10 +2348,10 @@ index fe41447..46853ab 100644
  	Configuration& config = Configuration::instance();
 diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobby.h b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobby.h
 new file mode 100644
-index 0000000..55b4315
+index 0000000..05750a0
 --- /dev/null
 +++ b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobby.h
-@@ -0,0 +1,83 @@
+@@ -0,0 +1,85 @@
 +/* Part of Sonic 3 A.I.R., distributed under the GNU GPLv3. */
 +#pragma once
 +
@@ -2272,16 +2364,18 @@ index 0000000..55b4315
 +
 +namespace retro_lobby
 +{
-+// This identifies this app's wire protocol, not a libretro core.
 +static constexpr const char* CORE = "Sonic3AIR-iOS-UDP";
 +static constexpr const char* FRONTEND = "Sonic3AIR iOS only";
-+static constexpr const char* VERSION = BUILD_STRING "-ios1";
-+static constexpr unsigned PORT = 28840;
++// Automatic hole punching requires a peer using the same lobby protocol.
++static constexpr const char* VERSION = BUILD_STRING "-ios2";
++static constexpr const char* HOST_GAME = "Sonic3AIR-iOS-only";
++static constexpr const char* JOIN_GAME = "Sonic3AIR-iOS-request";
 +
 +struct Room
 +{
 +    std::string username;
 +    std::string address;
++    uint16_t port;
 +};
 +
 +inline bool validName(const std::string& name)
@@ -2290,13 +2384,23 @@ index 0000000..55b4315
 +        name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-") == std::string::npos;
 +}
 +
-+inline std::string announceBody(const std::string& name)
++inline bool publicIPv4(const std::string& ip)
 +{
-+    if (!validName(name)) return {};
++    in_addr address{};
++    if (inet_pton(AF_INET, ip.c_str(), &address) != 1) return false;
++    const uint32_t host = ntohl(address.s_addr);
++    return !((host >> 24) == 0 || (host >> 24) == 10 || (host >> 24) == 127 || (host >> 24) >= 224 ||
++        (host & 0xffc00000u) == 0x64400000u || (host & 0xfff00000u) == 0xac100000u ||
++        (host & 0xffff0000u) == 0xc0a80000u || (host & 0xffff0000u) == 0xa9fe0000u);
++}
++
++inline std::string announceBody(const std::string& name, uint16_t port, const std::string& target = {})
++{
++    if (!validName(name) || port == 0 || (!target.empty() && !validName(target))) return {};
 +    return "username=" + name + "&core_name=" + CORE + "&core_version=" + VERSION +
-+        "&game_name=Sonic3AIR-iOS-only&game_crc=00000000&port=28840&mitm_server=&has_password=0"
-+        "&has_spectate_password=0&force_mitm=0&retroarch_version=ios-only&frontend=Sonic3AIR%20iOS%20only"
-+        "&subsystem_name=&mitm_session=&player_count=1&spectator_count=0";
++        "&game_name=" + (target.empty() ? HOST_GAME : JOIN_GAME) + "&game_crc=00000000&port=" + std::to_string(port) +
++        "&mitm_server=&has_password=0&has_spectate_password=0&force_mitm=0&retroarch_version=ios-only"
++        "&frontend=Sonic3AIR%20iOS%20only&subsystem_name=" + target + "&mitm_session=&player_count=1&spectator_count=0";
 +}
 +
 +inline bool acceptedResponse(int status, const std::string& host, const std::string& body)
@@ -2304,51 +2408,41 @@ index 0000000..55b4315
 +    return status == 200 && host == "lobby.libretro.com" && body.size() < 65536 && body.rfind("status=OK\n", 0) == 0;
 +}
 +
-+inline std::vector<Room> findRooms(const Json::Value& root, const std::string& ownName)
++// An empty target selects hosts; a target name selects requests for that host.
++inline std::vector<Room> findRooms(const Json::Value& root, const std::string& ownName, const std::string& target = {})
 +{
 +    std::vector<Room> rooms;
-+    if (!root.isArray() || root.size() > 10000)
-+        return rooms;
++    if (!root.isArray() || root.size() > 10000 || (!target.empty() && !validName(target))) return rooms;
 +    for (const auto& item : root)
 +    {
-+        if (!item.isObject())
-+            continue;
++        if (!item.isObject()) continue;
 +        const Json::Value& f = item["fields"];
 +        if (!f.isObject() || !f["core_name"].isString() || f["core_name"].asString() != CORE ||
 +            !f["core_version"].isString() || f["core_version"].asString() != VERSION ||
 +            !f["frontend"].isString() || f["frontend"].asString() != FRONTEND ||
-+            !f["game_name"].isString() || f["game_name"].asString() != "Sonic3AIR-iOS-only" ||
++            !f["game_name"].isString() || f["game_name"].asString() != (target.empty() ? HOST_GAME : JOIN_GAME) ||
++            !f["subsystem_name"].isString() || f["subsystem_name"].asString() != target ||
 +            !f["game_crc"].isString() || f["game_crc"].asString() != "00000000" ||
 +            !f["host_method"].isUInt() || f["host_method"].asUInt() != 0 ||
 +            !f["has_password"].isBool() || f["has_password"].asBool() ||
-+            !f["port"].isUInt() || f["port"].asUInt() != PORT ||
++            !f["port"].isUInt() || f["port"].asUInt() == 0 || f["port"].asUInt() > 65535 ||
 +            !f["username"].isString() || !f["ip"].isString() ||
-+            !f["player_count"].isUInt() || f["player_count"].asUInt() != 1)
-+            continue;
++            !f["player_count"].isUInt() || f["player_count"].asUInt() != 1) continue;
 +        const std::string name = f["username"].asString();
 +        const std::string ip = f["ip"].asString();
-+        in_addr address{};
-+        if (!validName(name) || name == ownName ||
-+            inet_pton(AF_INET, ip.c_str(), &address) != 1)
-+            continue;
-+        const uint32_t host = ntohl(address.s_addr);
-+        if ((host >> 24) == 0 || (host >> 24) == 10 || (host >> 24) == 127 || (host >> 24) >= 224 ||
-+            (host & 0xffc00000u) == 0x64400000u || (host & 0xfff00000u) == 0xac100000u ||
-+            (host & 0xffff0000u) == 0xc0a80000u || (host & 0xffff0000u) == 0xa9fe0000u)
-+            continue;
-+        rooms.push_back({name, ip});
-+        if (rooms.size() == 20)
-+            break;
++        if (!validName(name) || name == ownName || !publicIPv4(ip)) continue;
++        rooms.push_back({name, ip, static_cast<uint16_t>(f["port"].asUInt())});
++        if (rooms.size() == 20) break;
 +    }
 +    return rooms;
 +}
 +}
 diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobbyIOS.h b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobbyIOS.h
 new file mode 100644
-index 0000000..c515744
+index 0000000..4fda3cb
 --- /dev/null
 +++ b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobbyIOS.h
-@@ -0,0 +1,150 @@
+@@ -0,0 +1,192 @@
 +/* Part of Sonic 3 A.I.R., distributed under the GNU GPLv3. */
 +#pragma once
 +#include "RetroLobby.h"
@@ -2361,6 +2455,9 @@ index 0000000..c515744
 +    NSString* sRetroName = nil;
 +    dispatch_source_t sRetroTimer = nil;
 +    NSURLSessionDataTask* sRetroHostTask = nil;
++    NSURLSessionDataTask* sRetroPollTask = nil;
++    NSString* sRetroTarget = nil;
++    CFAbsoluteTime sRetroLastAnnounce = 0;
 +    NSUInteger sRetroGeneration = 0;
 +
 +    NSString* retroName()
@@ -2404,7 +2501,7 @@ index 0000000..c515744
 +                rooms = retro_lobby::findRooms(root, retroName().UTF8String);
 +        }
 +        NSString* message = failed ? @"Could not load the lobby. Try again later." :
-+            (rooms.empty() ? @"No compatible iOS hosts are currently listed. Hosting publishes your IP address and UDP port in the public, unencrypted lobby." : @"Select an iOS host to join. Hosting publishes your IP address and UDP port in the public, unencrypted lobby.");
++            (rooms.empty() ? @"No compatible iOS hosts are currently listed. Both players publish their IP address and UDP port in the public, unencrypted lobby. Some networks cannot connect directly." : @"Select an iOS host. Both players publish their IP address and UDP port in the public, unencrypted lobby. Some networks cannot connect directly.");
 +        UIAlertController* list = [UIAlertController alertControllerWithTitle:@"RetroArch lobby" message:message preferredStyle:UIAlertControllerStyleAlert];
 +        if (!failed)
 +        {
@@ -2415,8 +2512,9 @@ index 0000000..c515744
 +            {
 +                NSString* name = [NSString stringWithUTF8String:room.username.c_str()];
 +                NSString* address = [NSString stringWithUTF8String:room.address.c_str()];
++                const uint16_t port = room.port;
 +                [list addAction:[UIAlertAction actionWithTitle:name style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
-+                    sCoopChoice = OnlineCoopChoice{OnlineCoopChoice::Action::RETRO_JOIN, address.UTF8String ?: ""};
++                    sCoopChoice = OnlineCoopChoice{OnlineCoopChoice::Action::RETRO_JOIN, address.UTF8String ?: "", port, name.UTF8String ?: ""};
 +                }]];
 +            }
 +        }
@@ -2457,7 +2555,9 @@ index 0000000..c515744
 +    void announceRetroRoom(NSUInteger generation)
 +    {
 +        if (sRetroHostTask || generation != sRetroGeneration) return;
-+        const std::string body = retro_lobby::announceBody(retroName().UTF8String ?: "");
++        const uint16_t port = NetplayManager::instance().getRetroExternalPort();
++        if (!port) return;
++        const std::string body = retro_lobby::announceBody(retroName().UTF8String ?: "", port, sRetroTarget.UTF8String ?: "");
 +        NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:RETRO_ADD]];
 +        request.HTTPMethod = @"POST";
 +        [request setValue:@"application/x-www-form-urlencoded" forHTTPHeaderField:@"Content-Type"];
@@ -2481,15 +2581,49 @@ index 0000000..c515744
 +        }];
 +        [sRetroHostTask resume];
 +    }
++
++    void pollRetroRequests(NSUInteger generation)
++    {
++        if (sRetroTarget || sRetroPollTask || generation != sRetroGeneration || !NetplayManager::instance().getRetroExternalPort()) return;
++        NSString* target = retroName();
++        sRetroPollTask = [retroSession() dataTaskWithURL:[NSURL URLWithString:RETRO_LIST] completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
++            dispatch_async(dispatch_get_main_queue(), ^{
++                if (generation != sRetroGeneration) return;
++                sRetroPollTask = nil;
++                NSHTTPURLResponse* http = [response isKindOfClass:NSHTTPURLResponse.class] ? (NSHTTPURLResponse*)response : nil;
++                if (error || http.statusCode != 200 || ![response.URL.host isEqualToString:@"lobby.libretro.com"] || !data || data.length == 0 || data.length > 2 * 1024 * 1024) return;
++                const char* start = static_cast<const char*>(data.bytes);
++                Json::Value root; Json::CharReaderBuilder builder;
++                builder["collectComments"] = false; builder["stackLimit"] = 64;
++                builder["failIfExtra"] = true; builder["rejectDupKeys"] = true;
++                std::unique_ptr<Json::CharReader> reader(builder.newCharReader()); std::string errors;
++                if (!reader->parse(start, start + data.length, &root, &errors) || !root.isArray()) return;
++                for (const auto& peer : retro_lobby::findRooms(root, target.UTF8String ?: "", target.UTF8String ?: ""))
++                    NetplayManager::instance().punchRetroPeer(SocketAddress(peer.address, peer.port));
++            });
++        }];
++        [sRetroPollTask resume];
++    }
 +}
 +
-+void startRetroLobbyHosting()
++void startRetroLobbyHosting(const char* target)
 +{
 +    stopRetroLobbyHosting();
++    sRetroName = nil; // A fresh room identity prevents stale requests on re-host.
++    sRetroTarget = target ? [NSString stringWithUTF8String:target] : nil;
++    sRetroLastAnnounce = 0;
 +    const NSUInteger generation = sRetroGeneration;
 +    sRetroTimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
-+    dispatch_source_set_timer(sRetroTimer, DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC, NSEC_PER_SEC);
-+    dispatch_source_set_event_handler(sRetroTimer, ^{ announceRetroRoom(generation); });
++    dispatch_source_set_timer(sRetroTimer, DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC, NSEC_PER_MSEC * 100);
++    dispatch_source_set_event_handler(sRetroTimer, ^{
++        const CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
++        if (now - sRetroLastAnnounce >= 6 && NetplayManager::instance().getRetroExternalPort())
++        {
++            sRetroLastAnnounce = now;
++            announceRetroRoom(generation);
++        }
++        pollRetroRequests(generation);
++    });
 +    dispatch_resume(sRetroTimer);
 +}
 +
@@ -2498,6 +2632,8 @@ index 0000000..c515744
 +    ++sRetroGeneration;
 +    if (sRetroTimer) { dispatch_source_cancel(sRetroTimer); sRetroTimer = nil; }
 +    if (sRetroHostTask) { [sRetroHostTask cancel]; sRetroHostTask = nil; }
++    if (sRetroPollTask) { [sRetroPollTask cancel]; sRetroPollTask = nil; }
++    sRetroTarget = nil;
 +}
 diff --git a/framework/external/sdl/SDL2/src/joystick/iphoneos/SDL_mfiaxis.h b/framework/external/sdl/SDL2/src/joystick/iphoneos/SDL_mfiaxis.h
 new file mode 100644
