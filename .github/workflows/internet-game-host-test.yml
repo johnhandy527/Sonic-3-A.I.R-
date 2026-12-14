@@ -8,9 +8,6 @@ name: Internet real-host test
 # GitHub requires this workflow on the default branch for manual dispatch.
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'tests/internet_game_guest.py'
 
 permissions:
   contents: read
