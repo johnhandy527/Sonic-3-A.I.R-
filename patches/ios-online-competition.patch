@@ -441,7 +441,7 @@ index 3545b55..8bb3d41 100644
  	fn00aa8e()
  }
 diff --git a/Oxygen/sonic3air/source/sonic3air/EngineDelegate.cpp b/Oxygen/sonic3air/source/sonic3air/EngineDelegate.cpp
-index 212b6dc..32bc282 100644
+index 212b6dc..34f1a4e 100644
 --- a/Oxygen/sonic3air/source/sonic3air/EngineDelegate.cpp
 +++ b/Oxygen/sonic3air/source/sonic3air/EngineDelegate.cpp
 @@ -22,6 +22,7 @@
@@ -452,7 +452,17 @@ index 212b6dc..32bc282 100644
  #include "oxygen/network/netplay/NetplayManager.h"
  #include "oxygen/simulation/Simulation.h"
  #include "oxygen/application/GameProfile.h"
-@@ -230,8 +231,19 @@ void EngineDelegate::onStartNetplayGame(bool isHost)
+@@ -134,6 +135,9 @@ void EngineDelegate::startupGame(EmulatorInterface& emulatorInterface)
+ 
+ void EngineDelegate::shutdownGame()
+ {
++	// Restore the Competition screen size before the renderer is destroyed.
++	if (NetplayManager::instance().isDirectCompetition())
++		NetplayManager::instance().closeConnections();
+ 	mGame.shutdown();
+ }
+ 
+@@ -230,8 +234,19 @@ void EngineDelegate::onStartNetplayGame(bool isHost)
  		if (isHost)
  			mConfiguration.mAlternativeGameSettings = mConfiguration.mLocalGameSettings;
  		mConfiguration.mActiveGameSettings = &mConfiguration.mAlternativeGameSettings;
@@ -474,7 +484,7 @@ index 212b6dc..32bc282 100644
  		Application::instance().getSimulation().setSimulationFrequencyOverride(60.0f);
  	}
  	else
-@@ -251,6 +263,11 @@ void EngineDelegate::onStopNetplayGame(bool isHost)
+@@ -251,6 +266,11 @@ void EngineDelegate::onStopNetplayGame(bool isHost)
  #ifdef PLATFORM_IOS
  	stopRetroLobbyHosting();
  #endif
