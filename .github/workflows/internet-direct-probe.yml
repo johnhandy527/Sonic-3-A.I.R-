@@ -1,22 +1,32 @@
 name: Direct internet probe
 
-# Host on the runner for a test in the opposite direction.
+# GitHub requires this workflow on the default branch for manual dispatch.
+# Once its probe step starts, run the opposite role locally:
+# python3 tests/internet_direct_probe.py host <run-id>
+# python3 tests/internet_direct_probe.py guest <run-id>
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - '.github/workflows/internet-direct-probe.yml'
+    inputs:
+      runner_role:
+        description: Role used by the hosted runner
+        required: true
+        type: choice
+        default: guest
+        options:
+          - guest
+          - host
 
 permissions:
   contents: read
 
 jobs:
-  host:
+  probe:
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - name: Connect test host
+      - name: Connect test peer
         env:
           PROBE_RUN_ID: ${{ github.run_id }}
-        run: python3 tests/internet_direct_probe.py host "$PROBE_RUN_ID"
+          PROBE_ROLE: ${{ inputs.runner_role }}
+        run: python3 tests/internet_direct_probe.py "$PROBE_ROLE" "$PROBE_RUN_ID"
