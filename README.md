@@ -50,7 +50,13 @@ docker build -t sonic3air-matchmaker matchmaking
 docker run --rm -p 28841:28841/udp sonic3air-matchmaker
 ```
 
-Players may enter `hostname:port` to use a different UDP port. A custom build can preset the address by putting it in `Oxygen/sonic3air/build/_xcode/data/matchmaking-host.txt` before archiving. In GitHub Actions, use the repository variable `SONIC_MATCHMAKER` for the same setting.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:e578f1a878547602417723c9bfb1d5c03f9dbb6fc240f17e28a52710f01db8f4 -->
+
+Players may enter `hostname:port` to use a different UDP port. A custom build can preset the address by putting it in `Oxygen/sonic3air/build/_xcode/data/matchmaking-host.txt` before archiving. In GitHub Actions, use the repository variable `SONIC_MATCHMAKER` for the same setting. For Gameye hosting, see the [deployment guide](matchmaking/GAMEYE.md).
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 The service introduces the two peers by exchanging their observed IPv4 addresses and UDP ports. Both games then try to open a direct connection; no gameplay travels through the matchmaker. Restrictive NATs or firewalls can prevent the direct connection. Try a different network or use direct host/join with a reachable endpoint. The matchmaker stores the queue in memory and does not require accounts.
 
