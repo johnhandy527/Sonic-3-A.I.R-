@@ -11,6 +11,7 @@ if [[ "$(uname -s)" != Darwin ]] || ! command -v xcodebuild >/dev/null; then
 fi
 source="$(cd "$1" && pwd)"
 project="$source/Oxygen/sonic3air/build/_xcode"
+repo="$(cd "$(dirname "$0")/.." && pwd)"
 mkdir -p "$(dirname "$2")"
 output="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
 if [[ "$output" != *.ipa || -e "$output" || -L "$output" ]]; then
@@ -22,6 +23,12 @@ for file in enginedata.bin gamedata.bin audiodata.bin scripts/main.lemon staff-g
     echo "Missing app data: $project/data/$file" >&2
     exit 1
   fi
+done
+for ghost in "$repo"/staff-ghosts/*.s3rec; do
+  cmp -s "$ghost" "$project/data/staff-ghosts/$(basename "$ghost")" || {
+    echo "Missing or changed staged Staff Ghost: $(basename "$ghost")" >&2
+    exit 1
+  }
 done
 
 staging="$(mktemp -d)"
@@ -40,6 +47,12 @@ xcrun lipo "$app/$executable" -verify_arch arm64
 xcrun vtool -show-build "$app/$executable" | grep -E 'platform[[:space:]]+IOS[[:space:]]*$'
 for file in enginedata.bin gamedata.bin audiodata.bin scripts/main.lemon staff-ghosts/zone01_aiz1_tails.s3rec; do
   test -s "$app/data/$file"
+done
+for ghost in "$repo"/staff-ghosts/*.s3rec; do
+  cmp -s "$ghost" "$app/data/staff-ghosts/$(basename "$ghost")" || {
+    echo "Missing or changed archived Staff Ghost: $(basename "$ghost")" >&2
+    exit 1
+  }
 done
 
 mkdir "$staging/Payload"

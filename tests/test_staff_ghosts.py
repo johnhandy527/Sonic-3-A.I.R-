@@ -1,4 +1,4 @@
-"""Validate the bundled replay's metadata and complete frame stream."""
+"""Validate the bundled replays' metadata and complete frame streams."""
 
 from pathlib import Path
 import struct
@@ -7,14 +7,21 @@ import unittest
 
 class StaffGhostTests(unittest.TestCase):
     def test_angel_island_tails_recording(self):
-        path = Path(__file__).resolve().parents[1] / "staff-ghosts/zone01_aiz1_tails.s3rec"
+        self.check_recording("zone01_aiz1_tails.s3rec", 0x20, 13502)
+
+    def test_angel_island_knuckles_recording(self):
+        self.check_recording("zone01_aiz1_knuckles.s3rec", 0x30, 14448)
+
+    def check_recording(self, name, expected_category, expected_frames):
+        path = Path(__file__).resolve().parents[1] / "staff-ghosts" / name
         data = path.read_bytes()
         self.assertEqual(data[:8], b"S3AIRREC")
         version, _build, settings_count = struct.unpack_from("<HIH", data, 8)
         self.assertEqual(version, 0x106)
         offset = 16 + settings_count * 5
         zone, category, count = struct.unpack_from("<HBI", data, offset)
-        self.assertEqual((zone, category), (0, 0x20))  # Angel Island 1, Tails
+        self.assertEqual((zone, category), (0, expected_category))
+        self.assertEqual(count, expected_frames)
         self.assertGreater(count, 60)
         self.assertLessEqual(count, 0x10000)
         frames = data[offset + 7:]
