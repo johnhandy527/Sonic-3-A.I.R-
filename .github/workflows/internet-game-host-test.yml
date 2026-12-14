@@ -1,12 +1,13 @@
 name: Internet real-host test
 
-# A local real game host must be started with the same workflow run ID.
+# Prepare a disposable Linux game tree with scripts/prepare-source.sh, then
+# instrument it with tests/instrument_game_host.py and build it locally. Stage
+# game resources and the user's own ROM privately in /tmp/sonic-inet-game/game.
+# Start tests/internet_game_host.py remote <run-id> when this workflow begins.
 # The runner is a ROM-free protocol client; this is not two-game validation.
+# GitHub requires this workflow on the default branch for manual dispatch.
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'tests/internet_game_guest.py'
 
 permissions:
   contents: read
