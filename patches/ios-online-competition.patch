@@ -1,0 +1,1244 @@
+diff --git a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayClient.cpp b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayClient.cpp
+index e6ea4d2..0d61d9d 100644
+--- a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayClient.cpp
++++ b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayClient.cpp
+@@ -104,7 +104,9 @@ void NetplayClient::updateConnection(float deltaSeconds)
+ 				mState = State::CONNECTED;
+ 				if (mNetplayManager.isDirectCoop())
+ 				{
+-					DirectCoopReadyPacket packet;
++					DirectCoopReadyPacket coopPacket;
++					DirectCompetitionReadyPacket competitionPacket;
++					DirectCoopReadyPacket& packet = mNetplayManager.isDirectCompetition() ? competitionPacket : coopPacket;
+ 					packet.mGameBuildVersion = EngineMain::getDelegate().getAppMetaData().mBuildVersionNumber;
+ 					mHostConnection.sendPacket(packet);
+ 				}
+@@ -196,7 +198,7 @@ bool NetplayClient::onReceivedPacket(ReceivedPacketEvaluation& evaluation)
+ 			{
+ 				if (mState != State::CONNECTED)
+ 					return false;
+-				if (packet.mGameMode != NetplayManager::DIRECT_COOP_MODE ||
++				if (packet.mGameMode != static_cast<uint8>(mNetplayManager.getDirectMode()) ||
+ 					packet.mGameBuildVersion != EngineMain::getDelegate().getAppMetaData().mBuildVersionNumber)
+ 				{
+ 					mState = State::FAILED;
+diff --git a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayHost.cpp b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayHost.cpp
+index 37030ec..8f77c31 100644
+--- a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayHost.cpp
++++ b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayHost.cpp
+@@ -213,7 +213,7 @@ void NetplayHost::startGame()
+ 	{
+ 		packet.mGameBuildVersion = EngineMain::getDelegate().getAppMetaData().mBuildVersionNumber;
+ 		packet.mTransferMode = 0;
+-		packet.mGameMode = mNetplayManager.isDirectCoop() ? NetplayManager::DIRECT_COOP_MODE : 0;
++		packet.mGameMode = static_cast<uint8>(mNetplayManager.getDirectMode());
+ 		packet.mFirstFrameNumber = 0;
+ 
+ 		// Write RNG state
+@@ -356,9 +356,17 @@ bool NetplayHost::onReceivedPacket(ReceivedPacketEvaluation& evaluation)
+ 	switch (evaluation.mPacketType)
+ 	{
+ 		case DirectCoopReadyPacket::PACKET_TYPE:
++		case DirectCompetitionReadyPacket::PACKET_TYPE:
+ 		{
+-			DirectCoopReadyPacket packet;
+-			if (!mNetplayManager.isDirectCoop() || mHostState != HostState::NONE || !evaluation.readPacket(packet))
++			const bool competition = evaluation.mPacketType == DirectCompetitionReadyPacket::PACKET_TYPE;
++			if (!mNetplayManager.isDirectCoop() || mHostState != HostState::NONE ||
++				competition != mNetplayManager.isDirectCompetition())
++				return false;
++
++			DirectCoopReadyPacket coopPacket;
++			DirectCompetitionReadyPacket competitionPacket;
++			DirectCoopReadyPacket& packet = competition ? competitionPacket : coopPacket;
++			if (!evaluation.readPacket(packet))
+ 				return false;
+ 			PlayerConnection& player = static_cast<PlayerConnection&>(evaluation.mConnection);
+ 			player.mReadyForDirectCoop = (packet.mGameBuildVersion == EngineMain::getDelegate().getAppMetaData().mBuildVersionNumber);
+diff --git a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.cpp b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.cpp
+index 2cc18dd..ebb4945 100644
+--- a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.cpp
++++ b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.cpp
+@@ -50,16 +50,16 @@ NetplayManager::~NetplayManager()
+ 	closeConnections();
+ }
+ 
+-bool NetplayManager::openDirectCoop(const char* hostIP)
++bool NetplayManager::openDirectCoop(const char* hostIP, DirectMode mode)
+ {
+-	if (!restartConnection(hostIP == nullptr, DEFAULT_HOST_PORT, true))
++	if (!restartConnection(hostIP == nullptr, DEFAULT_HOST_PORT, mode))
+ 		return false;
+ 	if (hostIP != nullptr)
+ 		mNetplayClient->connectDirectlyToHost(hostIP, DEFAULT_HOST_PORT);
+ 	return true;
+ }
+ 
+-bool NetplayManager::openRetroCoop(const char* hostIP, uint16 hostPort)
++bool NetplayManager::openRetroCoop(const char* hostIP, uint16 hostPort, DirectMode mode)
+ {
+ 	closeConnections();
+ 	Sockets::startupSockets();
+@@ -69,7 +69,7 @@ bool NetplayManager::openRetroCoop(const char* hostIP, uint16 hostPort)
+ 		!(host ? mUDPSocket.bindToPort(DEFAULT_HOST_PORT, Sockets::ProtocolFamily::IPv4)
+ 		       : mUDPSocket.bindToAnyPort(Sockets::ProtocolFamily::IPv4)))
+ 		return false;
+-	mDirectCoop = true;
++	mDirectMode = mode;
+ 	mRetroActive = true;
+ 	mRetroHost = host;
+ 	mRetroQueryPending = true;
+@@ -97,7 +97,7 @@ bool NetplayManager::openQuickMatch(const SocketAddress& matchmaker)
+ 	for (auto& byte : mMatchNonce)
+ 		byte = static_cast<uint8>(random());
+ 	mMatchmakerAddress = matchmaker;
+-	mDirectCoop = true;
++	mDirectMode = DirectMode::COOP;
+ 	mMatchBuild = EngineMain::getDelegate().getAppMetaData().mBuildVersionNumber;
+ 	mMatchState = MatchState::CONNECTING;
+ 	updateMatch(0.0f);
+@@ -237,7 +237,7 @@ bool NetplayManager::directCoopEnded() const
+ {
+ 	if (mRetroFailed || mMatchState == MatchState::FAILED)
+ 		return true;
+-	if (!mDirectCoop)
++	if (!isDirectCoop())
+ 		return false;
+ 	if (mNetplayHost != nullptr)
+ 		return mNetplayHost->getHostState() == NetplayHost::HostState::FAILED;
+@@ -285,7 +285,7 @@ void NetplayManager::closeConnections()
+ 	mMatchState = MatchState::NONE;
+ 	mHasMatchTicket = false;
+ 	mMatchRetry = mMatchSilence = mMatchElapsed = 0.0f;
+-	mDirectCoop = false;
++	mDirectMode = DirectMode::NONE;
+ 	mRetroActive = mRetroHost = mRetroFailed = mRetroQueryPending = false;
+ 	mRetroExternalPort = 0;
+ 	mRetroQueryAge = mRetroRefreshAge = 0.0f;
+@@ -437,7 +437,7 @@ bool NetplayManager::onReceivedPacket(ReceivedPacketEvaluation& evaluation)
+ 	return false;
+ }
+ 
+-bool NetplayManager::restartConnection(bool asHost, uint16 hostPort, bool directCoop)
++bool NetplayManager::restartConnection(bool asHost, uint16 hostPort, DirectMode mode)
+ {
+ 	closeConnections();
+ 	Sockets::startupSockets();
+@@ -469,8 +469,8 @@ bool NetplayManager::restartConnection(bool asHost, uint16 hostPort, bool direct
+ 		mNetplayClient = new NetplayClient(mConnectionManager, *this);
+ 	}
+ 
+-	mDirectCoop = directCoop;
+-	if (!directCoop)
++	mDirectMode = mode;
++	if (mode == DirectMode::NONE)
+ 		mExternalAddressQuery.startQuery();
+ 	return true;
+ }
+diff --git a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.h b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.h
+index 4f184ff..3071c93 100644
+--- a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.h
++++ b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayManager.h
+@@ -35,11 +35,11 @@ public:
+ 	inline NetplayClient* getNetplayClient()				{ return mNetplayClient; }
+ 	inline const ExternalAddressQuery& getExternalAddressQuery() const  { return mExternalAddressQuery; }
+ 
+-	static constexpr uint8 DIRECT_COOP_MODE = 1;
++	enum class DirectMode : uint8 { NONE = 0, COOP = 1, COMPETITION = 2 };
+ 	static constexpr float DIRECT_COOP_TIMEOUT = 15.0f;
+-	bool openDirectCoop(const char* hostIP);
++	bool openDirectCoop(const char* hostIP, DirectMode mode = DirectMode::COOP);
+ 	// Retro lobby uses address discovery and direct UDP hole punching.
+-	bool openRetroCoop(const char* hostIP, uint16 hostPort);
++	bool openRetroCoop(const char* hostIP, uint16 hostPort, DirectMode mode = DirectMode::COOP);
+ 	uint16 getRetroExternalPort() const { return mRetroExternalPort; }
+ 	bool retroDiscoveryFailed() const { return mRetroFailed; }
+ 	void punchRetroPeer(const SocketAddress& peer);
+@@ -48,7 +48,10 @@ public:
+ 	bool openQuickMatch(const SocketAddress& matchmaker);
+ 	MatchState getMatchState() const { return mMatchState; }
+ 	bool hasMatchPeer() const { return mMatchPeer.isValid(); }
+-	bool isDirectCoop() const { return mDirectCoop; }
++	// All direct two-player sessions share the original co-op transport.
++	DirectMode getDirectMode() const { return mDirectMode; }
++	bool isDirectCoop() const { return mDirectMode != DirectMode::NONE; }
++	bool isDirectCompetition() const { return mDirectMode == DirectMode::COMPETITION; }
+ 	bool directCoopEnded() const;
+ 
+ 	bool setupAsHost(bool registerSessionAtServer, uint16 port = DEFAULT_HOST_PORT);
+@@ -70,7 +73,7 @@ protected:
+ 	virtual bool onReceivedPacket(ReceivedPacketEvaluation& evaluation) override;
+ 
+ private:
+-	bool restartConnection(bool asHost, uint16 hostPort = 0, bool directCoop = false);
++	bool restartConnection(bool asHost, uint16 hostPort = 0, DirectMode mode = DirectMode::NONE);
+ 
+ private:
+ 	class MatchSocket : public UDPSocket
+@@ -100,7 +103,7 @@ private:
+ 	float mMatchElapsed = 0.0f;
+ 	ConnectionManager mConnectionManager;
+ 	bool mUseIPv6 = false;
+-	bool mDirectCoop = false;
++	DirectMode mDirectMode = DirectMode::NONE;
+ 	bool mRetroActive = false;
+ 	bool mRetroHost = false;
+ 	bool mRetroFailed = false;
+diff --git a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayPackets.h b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayPackets.h
+index e50a9be..3ed79da 100644
+--- a/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayPackets.h
++++ b/Oxygen/oxygenengine/source/oxygen/network/netplay/NetplayPackets.h
+@@ -25,6 +25,13 @@ struct DirectCoopReadyPacket : public highlevel::PacketBase
+ };
+ 
+ 
++// A different packet type keeps the existing co-op handshake wire compatible.
++struct DirectCompetitionReadyPacket : public DirectCoopReadyPacket
++{
++	HIGHLEVEL_PACKET_DEFINE_PACKET_TYPE("DirectCompetitionReadyPacket");
++};
++
++
+ // Sent from host to clients
+ struct StartGamePacket : public highlevel::PacketBase
+ {
+diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobby.h b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobby.h
+index 05750a0..e323484 100644
+--- a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobby.h
++++ b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobby.h
+@@ -16,6 +16,15 @@ static constexpr const char* FRONTEND = "Sonic3AIR iOS only";
+ static constexpr const char* VERSION = BUILD_STRING "-ios2";
+ static constexpr const char* HOST_GAME = "Sonic3AIR-iOS-only";
+ static constexpr const char* JOIN_GAME = "Sonic3AIR-iOS-request";
++static constexpr const char* COMPETITION_HOST_GAME = "Sonic3AIR-iOS-competition";
++static constexpr const char* COMPETITION_JOIN_GAME = "Sonic3AIR-iOS-competition-request";
++
++inline const char* gameName(bool competition, bool joining)
++{
++    if (competition)
++        return joining ? COMPETITION_JOIN_GAME : COMPETITION_HOST_GAME;
++    return joining ? JOIN_GAME : HOST_GAME;
++}
+ 
+ struct Room
+ {
+@@ -40,11 +49,11 @@ inline bool publicIPv4(const std::string& ip)
+         (host & 0xffff0000u) == 0xc0a80000u || (host & 0xffff0000u) == 0xa9fe0000u);
+ }
+ 
+-inline std::string announceBody(const std::string& name, uint16_t port, const std::string& target = {})
++inline std::string announceBody(const std::string& name, uint16_t port, const std::string& target = {}, bool competition = false)
+ {
+     if (!validName(name) || port == 0 || (!target.empty() && !validName(target))) return {};
+     return "username=" + name + "&core_name=" + CORE + "&core_version=" + VERSION +
+-        "&game_name=" + (target.empty() ? HOST_GAME : JOIN_GAME) + "&game_crc=00000000&port=" + std::to_string(port) +
++        "&game_name=" + gameName(competition, !target.empty()) + "&game_crc=00000000&port=" + std::to_string(port) +
+         "&mitm_server=&has_password=0&has_spectate_password=0&force_mitm=0&retroarch_version=ios-only"
+         "&frontend=Sonic3AIR%20iOS%20only&subsystem_name=" + target + "&mitm_session=&player_count=1&spectator_count=0";
+ }
+@@ -55,7 +64,7 @@ inline bool acceptedResponse(int status, const std::string& host, const std::str
+ }
+ 
+ // An empty target selects hosts; a target name selects requests for that host.
+-inline std::vector<Room> findRooms(const Json::Value& root, const std::string& ownName, const std::string& target = {})
++inline std::vector<Room> findRooms(const Json::Value& root, const std::string& ownName, const std::string& target = {}, bool competition = false)
+ {
+     std::vector<Room> rooms;
+     if (!root.isArray() || root.size() > 10000 || (!target.empty() && !validName(target))) return rooms;
+@@ -66,7 +75,7 @@ inline std::vector<Room> findRooms(const Json::Value& root, const std::string& o
+         if (!f.isObject() || !f["core_name"].isString() || f["core_name"].asString() != CORE ||
+             !f["core_version"].isString() || f["core_version"].asString() != VERSION ||
+             !f["frontend"].isString() || f["frontend"].asString() != FRONTEND ||
+-            !f["game_name"].isString() || f["game_name"].asString() != (target.empty() ? HOST_GAME : JOIN_GAME) ||
++            !f["game_name"].isString() || f["game_name"].asString() != gameName(competition, !target.empty()) ||
+             !f["subsystem_name"].isString() || f["subsystem_name"].asString() != target ||
+             !f["game_crc"].isString() || f["game_crc"].asString() != "00000000" ||
+             !f["host_method"].isUInt() || f["host_method"].asUInt() != 0 ||
+diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobbyIOS.h b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobbyIOS.h
+index 4fda3cb..e5bffbb 100644
+--- a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobbyIOS.h
++++ b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobbyIOS.h
+@@ -36,7 +36,7 @@ namespace
+         return session;
+     }
+ 
+-    void showRetroRooms(UIViewController* controller, NSData* data, NSError* error)
++    void showRetroRooms(UIViewController* controller, NSData* data, NSError* error, bool competition)
+     {
+         std::vector<retro_lobby::Room> rooms;
+         bool failed = error || !data || data.length == 0 || data.length > 2 * 1024 * 1024;
+@@ -53,11 +53,14 @@ namespace
+             std::string errors;
+             failed = !reader->parse(start, start + data.length, &root, &errors) || !root.isArray();
+             if (!failed)
+-                rooms = retro_lobby::findRooms(root, retroName().UTF8String);
++                rooms = retro_lobby::findRooms(root, retroName().UTF8String, {}, competition);
+         }
+         NSString* message = failed ? @"Could not load the lobby. Try again later." :
+             (rooms.empty() ? @"No compatible iOS hosts are currently listed. Both players publish their IP address and UDP port in the public, unencrypted lobby. Some networks cannot connect directly." : @"Select an iOS host. Both players publish their IP address and UDP port in the public, unencrypted lobby. Some networks cannot connect directly.");
+-        UIAlertController* list = [UIAlertController alertControllerWithTitle:@"RetroArch lobby" message:message preferredStyle:UIAlertControllerStyleAlert];
++        if (competition && !failed)
++            message = [message stringByAppendingString:@"\n\nChoose Grand Prix or Match Race with A. Press Start to leave."];
++        NSString* title = competition ? @"Online Competition • RetroArch lobby" : @"RetroArch lobby";
++        UIAlertController* list = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
+         if (!failed)
+         {
+             [list addAction:[UIAlertAction actionWithTitle:@"Host public room" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+@@ -73,14 +76,25 @@ namespace
+                 }]];
+             }
+         }
++        if (!competition)
++        {
++            [list addAction:[UIAlertAction actionWithTitle:@"Manual connection" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
++                // Wait for UIKit to dismiss the rooms alert before showing another one.
++                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
++                    if (controller.presentedViewController)
++                        sCoopChoice = OnlineCoopChoice{OnlineCoopChoice::Action::CANCEL, {}};
++                    else
++                        showManualCoopDialog(controller);
++                });
++            }]];
++        }
+         [list addAction:cancelAction()];
+         [controller presentViewController:list animated:YES completion:nil];
+     }
+ 
+-    void browseRetroLobby(UIViewController* controller)
++    void browseRetroLobby(UIViewController* controller, bool competition)
+     {
+-        // Let the first alert dismiss before presenting the loading alert.
+-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
++        dispatch_async(dispatch_get_main_queue(), ^{
+             if (controller.presentedViewController)
+             {
+                 sCoopChoice = OnlineCoopChoice{OnlineCoopChoice::Action::CANCEL, {}};
+@@ -99,7 +113,7 @@ namespace
+                     if (canceled) return;
+                     NSHTTPURLResponse* http = [response isKindOfClass:NSHTTPURLResponse.class] ? (NSHTTPURLResponse*)response : nil;
+                     NSError* resultError = (http.statusCode == 200 && [response.URL.host isEqualToString:@"lobby.libretro.com"]) ? error : [NSError errorWithDomain:@"RetroLobby" code:1 userInfo:nil];
+-                    [loading dismissViewControllerAnimated:YES completion:^{ showRetroRooms(controller, data, resultError); }];
++                    [loading dismissViewControllerAnimated:YES completion:^{ showRetroRooms(controller, data, resultError, competition); }];
+                 });
+             }];
+             weakTask = task;
+@@ -110,9 +124,10 @@ namespace
+     void announceRetroRoom(NSUInteger generation)
+     {
+         if (sRetroHostTask || generation != sRetroGeneration) return;
+-        const uint16_t port = NetplayManager::instance().getRetroExternalPort();
++        const auto& netplay = NetplayManager::instance();
++        const uint16_t port = netplay.getRetroExternalPort();
+         if (!port) return;
+-        const std::string body = retro_lobby::announceBody(retroName().UTF8String ?: "", port, sRetroTarget.UTF8String ?: "");
++        const std::string body = retro_lobby::announceBody(retroName().UTF8String ?: "", port, sRetroTarget.UTF8String ?: "", netplay.isDirectCompetition());
+         NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:RETRO_ADD]];
+         request.HTTPMethod = @"POST";
+         [request setValue:@"application/x-www-form-urlencoded" forHTTPHeaderField:@"Content-Type"];
+@@ -153,8 +168,9 @@ namespace
+                 builder["failIfExtra"] = true; builder["rejectDupKeys"] = true;
+                 std::unique_ptr<Json::CharReader> reader(builder.newCharReader()); std::string errors;
+                 if (!reader->parse(start, start + data.length, &root, &errors) || !root.isArray()) return;
+-                for (const auto& peer : retro_lobby::findRooms(root, target.UTF8String ?: "", target.UTF8String ?: ""))
+-                    NetplayManager::instance().punchRetroPeer(SocketAddress(peer.address, peer.port));
++                auto& netplay = NetplayManager::instance();
++                for (const auto& peer : retro_lobby::findRooms(root, target.UTF8String ?: "", target.UTF8String ?: "", netplay.isDirectCompetition()))
++                    netplay.punchRetroPeer(SocketAddress(peer.address, peer.port));
+             });
+         }];
+         [sRetroPollTask resume];
+diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm
+index a675b88..e37bbdd 100644
+--- a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm
++++ b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm
+@@ -43,20 +43,9 @@ namespace
+ 	}
+ }
+ 
+-#include "RetroLobbyIOS.h"
+-
+-bool openOnlineCoopDialog(SDL_Window& window)
++static void showManualCoopDialog(UIViewController* controller)
+ {
+-	SDL_SysWMinfo info{};
+-	SDL_VERSION(&info.version);
+-	if (SDL_GetWindowWMInfo(&window, &info) != SDL_TRUE || info.subsystem != SDL_SYSWM_UIKIT)
+-		return false;
+-	UIViewController* controller = info.info.uikit.window.rootViewController;
+-	if (!controller || controller.presentedViewController)
+-		return false;
+-
+-	sCoopChoice.reset();
+-	UIAlertController* menu = [UIAlertController alertControllerWithTitle:@"Online co-op"
++	UIAlertController* menu = [UIAlertController alertControllerWithTitle:@"Manual co-op connection"
+ 		message:@"Quick Match shares your network address with one matched player. For a private game, use Host or Join."
+ 		preferredStyle:UIAlertControllerStyleAlert];
+ 	[menu addAction:[UIAlertAction actionWithTitle:@"Host" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+@@ -95,11 +84,24 @@ bool openOnlineCoopDialog(SDL_Window& window)
+ 		NSString* address = [field.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+ 		sCoopChoice = OnlineCoopChoice{OnlineCoopChoice::Action::JOIN, address.UTF8String ?: ""};
+ 	}]];
+-	[menu addAction:[UIAlertAction actionWithTitle:@"RetroArch lobby" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+-		browseRetroLobby(controller);
+-	}]];
+ 	[menu addAction:cancelAction()];
+ 	[controller presentViewController:menu animated:YES completion:nil];
++}
++
++#include "RetroLobbyIOS.h"
++
++bool openOnlineLobby(SDL_Window& window, bool competition)
++{
++	SDL_SysWMinfo info{};
++	SDL_VERSION(&info.version);
++	if (SDL_GetWindowWMInfo(&window, &info) != SDL_TRUE || info.subsystem != SDL_SYSWM_UIKIT)
++		return false;
++	UIViewController* controller = info.info.uikit.window.rootViewController;
++	if (!controller || controller.presentedViewController)
++		return false;
++
++	sCoopChoice.reset();
++	browseRetroLobby(controller, competition);
+ 	return true;
+ }
+ 
+diff --git a/Oxygen/sonic3air/scripts/menus/competition_menus.lemon b/Oxygen/sonic3air/scripts/menus/competition_menus.lemon
+index 3545b55..8bb3d41 100644
+--- a/Oxygen/sonic3air/scripts/menus/competition_menus.lemon
++++ b/Oxygen/sonic3air/scripts/menus/competition_menus.lemon
+@@ -168,6 +168,11 @@ function void CompetitionMode.MainMenu()
+ 			if (D1.u8 > 3)
+ 				D1 = 0
+ 		}
++	#if STANDALONE
++		// Time Attack is a solo event.
++		if (Game.isOnlineCompetition() && D1.u8 == 2)
++			D1.u8 = (D0.u8 & CONTROL_UP) ? 1 : 3
++	#endif
+ 		competition_mode.menu.game_mode = D1.u8
+ 	}
+ }
+@@ -215,6 +220,10 @@ function void fn00aa36()
+ 	competition_mode.game_mode = 0
+ 	competition_mode.item_flag = competition_mode.menu.items_toggle
+ 	competition_mode.multiplay = (control.pad2.pressed & (CONTROL_START | CONTROL_A | CONTROL_C)) ? 0xff : 0x00
++#if STANDALONE
++	if (Game.isOnlineCompetition())
++		competition_mode.multiplay = 0xff
++#endif
+ 	global.game_mode = 0x3c		// Competition Mode character select
+ 	fn00aa8e()
+ }
+@@ -226,6 +235,10 @@ function void fn00aa54()
+ 	competition_mode.game_mode = 3
+ 	competition_mode.item_flag = competition_mode.menu.items_toggle
+ 	competition_mode.multiplay = (control.pad2.pressed & (CONTROL_START | CONTROL_A | CONTROL_C)) ? 0xff : 0x00
++#if STANDALONE
++	if (Game.isOnlineCompetition())
++		competition_mode.multiplay = 0xff
++#endif
+ 	global.game_mode = 0x40		// Competition Mode level select
+ 	fn00aa8e()
+ }
+diff --git a/Oxygen/sonic3air/source/sonic3air/EngineDelegate.cpp b/Oxygen/sonic3air/source/sonic3air/EngineDelegate.cpp
+index 212b6dc..32bc282 100644
+--- a/Oxygen/sonic3air/source/sonic3air/EngineDelegate.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/EngineDelegate.cpp
+@@ -22,6 +22,7 @@
+ #endif
+ 
+ #include "oxygen/application/Application.h"
++#include "oxygen/application/video/VideoOut.h"
+ #include "oxygen/network/netplay/NetplayManager.h"
+ #include "oxygen/simulation/Simulation.h"
+ #include "oxygen/application/GameProfile.h"
+@@ -230,8 +231,19 @@ void EngineDelegate::onStartNetplayGame(bool isHost)
+ 		if (isHost)
+ 			mConfiguration.mAlternativeGameSettings = mConfiguration.mLocalGameSettings;
+ 		mConfiguration.mActiveGameSettings = &mConfiguration.mAlternativeGameSettings;
+-		// Start Sonic and Tails in Angel Island Act 1, without loading either device's save slots.
+-		mGame.startIntoLevel(Game::Mode::NORMAL_GAME, 0, 0x0000, 0);
++		if (NetplayManager::instance().isDirectCompetition())
++		{
++			// Competition scripts use the visible width for gameplay as well as drawing.
++			auto& videoOut = VideoOut::instance();
++			mCompetitionScreenSize = videoOut.getScreenRect().getSize();
++			videoOut.setScreenSize(400, 224);
++			mGame.startIntoCompetitionMode();
++		}
++		else
++		{
++			// Start Sonic and Tails in Angel Island Act 1, without loading either device's save slots.
++			mGame.startIntoLevel(Game::Mode::NORMAL_GAME, 0, 0x0000, 0);
++		}
+ 		Application::instance().getSimulation().setSimulationFrequencyOverride(60.0f);
+ 	}
+ 	else
+@@ -251,6 +263,11 @@ void EngineDelegate::onStopNetplayGame(bool isHost)
+ #ifdef PLATFORM_IOS
+ 	stopRetroLobbyHosting();
+ #endif
++	if (mCompetitionScreenSize)
++	{
++		VideoOut::instance().setScreenSize(*mCompetitionScreenSize);
++		mCompetitionScreenSize.reset();
++	}
+ 	mConfiguration.mActiveGameSettings = &mConfiguration.mLocalGameSettings;
+ }
+ 
+diff --git a/Oxygen/sonic3air/source/sonic3air/EngineDelegate.h b/Oxygen/sonic3air/source/sonic3air/EngineDelegate.h
+index 9260783..2b49b8e 100644
+--- a/Oxygen/sonic3air/source/sonic3air/EngineDelegate.h
++++ b/Oxygen/sonic3air/source/sonic3air/EngineDelegate.h
+@@ -8,6 +8,8 @@
+ 
+ #pragma once
+ 
++#include <optional>
++
+ #include "sonic3air/ConfigurationImpl.h"
+ #include "sonic3air/Game.h"
+ 
+@@ -57,4 +59,5 @@ private:
+ 	AppMetaData mAppMetaData;
+ 	ConfigurationImpl mConfiguration;
+ 	Game mGame;
++	std::optional<Vec2i> mCompetitionScreenSize;
+ };
+diff --git a/Oxygen/sonic3air/source/sonic3air/Game.cpp b/Oxygen/sonic3air/source/sonic3air/Game.cpp
+index a968373..ed68cdf 100644
+--- a/Oxygen/sonic3air/source/sonic3air/Game.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/Game.cpp
+@@ -27,6 +27,7 @@
+ #include "oxygen/drawing/software/Blitter.h"
+ #include "oxygen/engine/modding/ModManager.h"
+ #include "oxygen/helper/FileHelper.h"
++#include "oxygen/network/netplay/NetplayManager.h"
+ #include "oxygen/rendering/parts/RenderParts.h"
+ #include "oxygen/simulation/CodeExec.h"
+ #include "oxygen/simulation/EmulatorInterface.h"
+@@ -163,6 +164,8 @@ void Game::registerScriptBindings(lemon::Module& module)
+ 		builder.addNativeFunction("Game.setSecretUnlocked", lemon::wrap(*this, &Game::setSecretUnlocked), defaultFlags)
+ 			.setParameters("secretId");
+ 
++		builder.addNativeFunction("Game.isOnlineCompetition", lemon::wrap(&Game::isOnlineCompetition), defaultFlags);
++
+ 		builder.addNativeFunction("Game.triggerRestart", lemon::wrap(*this, &Game::triggerRestart), defaultFlags);
+ 
+ 		builder.addNativeFunction("Game.onGamePause", lemon::wrap(*this, &Game::onGamePause), defaultFlags)
+@@ -423,6 +426,11 @@ void Game::restartTimeAttack(bool skipFadeout)
+ 	}
+ }
+ 
++bool Game::isOnlineCompetition()
++{
++	return NetplayManager::instance().isDirectCompetition();
++}
++
+ void Game::startIntoCompetitionMode()
+ {
+ 	mMode = Mode::COMPETITION;
+diff --git a/Oxygen/sonic3air/source/sonic3air/Game.h b/Oxygen/sonic3air/source/sonic3air/Game.h
+index b80efdf..9f8fd50 100644
+--- a/Oxygen/sonic3air/source/sonic3air/Game.h
++++ b/Oxygen/sonic3air/source/sonic3air/Game.h
+@@ -61,6 +61,7 @@ public:
+ 	void restartAtCheckpoint();
+ 	void restartTimeAttack(bool skipFadeout);
+ 	void startIntoCompetitionMode();
++	static bool isOnlineCompetition();
+ 	void startIntoBlueSphere();
+ 	void startIntoLevelSelect();
+ 	void startIntoMainMenuBG();
+diff --git a/Oxygen/sonic3air/source/sonic3air/menu/GameApp.cpp b/Oxygen/sonic3air/source/sonic3air/menu/GameApp.cpp
+index 60ac6ab..76f2881 100644
+--- a/Oxygen/sonic3air/source/sonic3air/menu/GameApp.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/menu/GameApp.cpp
+@@ -333,8 +333,9 @@ void GameApp::returnToMenu()
+ 
+ void GameApp::onDirectCoopEnded()
+ {
++	const char* title = NetplayManager::instance().isDirectCompetition() ? "Online Competition" : "Online co-op";
+ 	returnToMenu();
+-	SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Online co-op", "The online session ended.", &EngineMain::instance().getSDLWindow());
++	SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, title, "The online session ended.", &EngineMain::instance().getSDLWindow());
+ }
+ 
+ void GameApp::showTimeAttackResults(int hundreds, const std::vector<int>& otherTimes, int staffHundreds)
+diff --git a/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.cpp b/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.cpp
+index ab27a5f..dc618b1 100644
+--- a/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.cpp
+@@ -42,6 +42,7 @@ namespace mainmenu
+ 		EXTRAS		= 0x11,
+ 		MODS		= 0x12,
+ 		ONLINE_COOP = 0x13,
++		ONLINE_COMPETITION = 0x14,
+ 		EXIT		= 0xff
+ 	};
+ }
+@@ -62,6 +63,7 @@ MainMenu::MainMenu(MenuBackground& menuBackground) :
+ 
+ 	#ifdef PLATFORM_IOS
+ 		mMenuEntries.addEntry("ONLINE CO-OP", mainmenu::ONLINE_COOP);
++		mMenuEntries.addEntry("ONLINE COMPETITION", mainmenu::ONLINE_COMPETITION);
+ 	#endif
+ 	#if !defined(PLATFORM_ANDROID) && !defined(PLATFORM_IOS) && !defined(PLATFORM_WEB)
+ 		mMenuEntries.addEntry("EXIT",		 mainmenu::EXIT);
+@@ -157,6 +159,8 @@ void MainMenu::update(float timeElapsed)
+ 				return;
+ 
+ 			SDL_Window* window = &EngineMain::instance().getSDLWindow();
++			const char* title = mOnlineCompetition ? "Online Competition" : "Online co-op";
++			const auto mode = mOnlineCompetition ? NetplayManager::DirectMode::COMPETITION : NetplayManager::DirectMode::COOP;
+ 			if (choice->mAction == OnlineCoopChoice::Action::QUICK_MATCH)
+ 			{
+ 				if (choice->mAddress.empty())
+@@ -169,15 +173,15 @@ void MainMenu::update(float timeElapsed)
+ 			const bool joining = choice->mAction == OnlineCoopChoice::Action::JOIN || choice->mAction == OnlineCoopChoice::Action::RETRO_JOIN;
+ 			if (joining && inet_pton(AF_INET, choice->mAddress.c_str(), &address) != 1)
+ 			{
+-				SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Online co-op", "Enter a valid IPv4 address, such as 192.168.1.10.", window);
++				SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, title, "Enter a valid IPv4 address, such as 192.168.1.10.", window);
+ 			}
+ 			else
+ 			{
+ 				const bool retro = choice->mAction == OnlineCoopChoice::Action::RETRO_HOST || choice->mAction == OnlineCoopChoice::Action::RETRO_JOIN;
+-				const bool opened = retro ? netplay.openRetroCoop(joining ? choice->mAddress.c_str() : nullptr, choice->mPort)
++				const bool opened = retro ? netplay.openRetroCoop(joining ? choice->mAddress.c_str() : nullptr, choice->mPort, mode)
+ 				                          : netplay.openDirectCoop(joining ? choice->mAddress.c_str() : nullptr);
+ 				if (!opened)
+-					SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Online co-op", "Could not open the network socket on this device.", window);
++					SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, title, "Could not open the network socket on this device.", window);
+ 				else if (retro)
+ 					startRetroLobbyHosting(joining ? choice->mRoomName.c_str() : nullptr);
+ 			}
+@@ -196,9 +200,10 @@ void MainMenu::update(float timeElapsed)
+ 					message = "Found a player, but could not connect directly. Try again or try a different network.";
+ 				else if (match != NetplayManager::MatchState::NONE)
+ 					message = "No match was made. Check the matchmaking server and try again.";
++				const char* title = netplay.isDirectCompetition() ? "Online Competition" : "Online co-op";
+ 				stopRetroLobbyHosting();
+ 				netplay.closeConnections();
+-				SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Online co-op", message, &EngineMain::instance().getSDLWindow());
++				SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, title, message, &EngineMain::instance().getSDLWindow());
+ 			}
+ 			else if (keys.B.justPressed() || keys.Back.justPressed())
+ 			{
+@@ -250,18 +255,23 @@ void MainMenu::update(float timeElapsed)
+ 
+ #ifdef PLATFORM_IOS
+ 					case mainmenu::ONLINE_COOP:
++					case mainmenu::ONLINE_COMPETITION:
++					{
++						mOnlineCompetition = selectedData == mainmenu::ONLINE_COMPETITION;
++						const char* title = mOnlineCompetition ? "Online Competition" : "Online co-op";
+ 						if (!ModManager::instance().getActiveMods().empty() || EngineMain::getDelegate().useDeveloperFeatures())
+ 						{
+-							SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Online co-op", "Disable active mods and developer mode before connecting.", &EngineMain::instance().getSDLWindow());
++							SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, title, "Disable active mods and developer mode before connecting.", &EngineMain::instance().getSDLWindow());
+ 						}
+ 						else
+ 						{
+ 							SDL_Window& window = EngineMain::instance().getSDLWindow();
+-							mOnlineDialogOpen = openOnlineCoopDialog(window);
++							mOnlineDialogOpen = openOnlineLobby(window, mOnlineCompetition);
+ 							if (!mOnlineDialogOpen)
+-								SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Online co-op", "Could not open the co-op menu. Please try again.", &window);
++								SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, title, "Could not open the online menu. Please try again.", &window);
+ 						}
+ 						break;
++					}
+ #endif
+ 					case mainmenu::EXIT:
+ 						exitGame();
+@@ -330,7 +340,7 @@ void MainMenu::render()
+ 
+ 	Drawer& drawer = EngineMain::instance().getDrawer();
+ 
+-	const int positionY[] = { 31, 58, 85,  125, 146, 167,  195 };
++	const int positionY[] = { 31, 58, 85,  125, 146, 167,  195, 211 };
+ 	for (size_t line = 0; line < mMenuEntries.size(); ++line)
+ 	{
+ 		bool isMainEntry = (line < 3);
+@@ -368,7 +378,9 @@ void MainMenu::render()
+ 	if (NetplayManager::instance().isDirectCoop())
+ 	{
+ 		NetplayManager& netplay = NetplayManager::instance();
+-		const char* status = netplay.getNetplayHost() != nullptr ? "Waiting for Tails (UDP 28840)" : "Connecting to host...";
++		const char* status = netplay.getNetplayHost() != nullptr
++			? (netplay.isDirectCompetition() ? "Waiting for opponent..." : "Waiting for Tails (UDP 28840)")
++			: "Connecting to host...";
+ 		switch (netplay.getMatchState())
+ 		{
+ 			case NetplayManager::MatchState::CONNECTING: status = "Contacting matchmaker..."; break;
+diff --git a/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.h b/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.h
+index 65544ed..a44eea2 100644
+--- a/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.h
++++ b/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.h
+@@ -23,7 +23,7 @@ struct OnlineCoopChoice
+ 	uint16 mPort = 0;
+ 	std::string mRoomName;
+ };
+-bool openOnlineCoopDialog(SDL_Window& window);
++bool openOnlineLobby(SDL_Window& window, bool competition);
+ std::optional<OnlineCoopChoice> takeOnlineCoopChoice();
+ void startRetroLobbyHosting(const char* target);
+ void stopRetroLobbyHosting();
+@@ -77,6 +77,7 @@ private:
+ 
+ #ifdef PLATFORM_IOS
+ 	bool mOnlineDialogOpen = false;
++	bool mOnlineCompetition = false;
+ #endif
+ 	State mState = State::INACTIVE;
+ };
+diff --git a/framework/external/zlib/zlib/zconf.h b/framework/external/zlib/zlib/zconf.h
+deleted file mode 100644
+index 62adc8d..0000000
+--- a/framework/external/zlib/zlib/zconf.h
++++ /dev/null
+@@ -1,543 +0,0 @@
+-/* zconf.h -- configuration of the zlib compression library
+- * Copyright (C) 1995-2024 Jean-loup Gailly, Mark Adler
+- * For conditions of distribution and use, see copyright notice in zlib.h
+- */
+-
+-/* @(#) $Id$ */
+-
+-#ifndef ZCONF_H
+-#define ZCONF_H
+-
+-/*
+- * If you *really* need a unique prefix for all types and library functions,
+- * compile with -DZ_PREFIX. The "standard" zlib should be compiled without it.
+- * Even better than compiling with -DZ_PREFIX would be to use configure to set
+- * this permanently in zconf.h using "./configure --zprefix".
+- */
+-#ifdef Z_PREFIX     /* may be set to #if 1 by ./configure */
+-#  define Z_PREFIX_SET
+-
+-/* all linked symbols and init macros */
+-#  define _dist_code            z__dist_code
+-#  define _length_code          z__length_code
+-#  define _tr_align             z__tr_align
+-#  define _tr_flush_bits        z__tr_flush_bits
+-#  define _tr_flush_block       z__tr_flush_block
+-#  define _tr_init              z__tr_init
+-#  define _tr_stored_block      z__tr_stored_block
+-#  define _tr_tally             z__tr_tally
+-#  define adler32               z_adler32
+-#  define adler32_combine       z_adler32_combine
+-#  define adler32_combine64     z_adler32_combine64
+-#  define adler32_z             z_adler32_z
+-#  ifndef Z_SOLO
+-#    define compress              z_compress
+-#    define compress2             z_compress2
+-#    define compressBound         z_compressBound
+-#  endif
+-#  define crc32                 z_crc32
+-#  define crc32_combine         z_crc32_combine
+-#  define crc32_combine64       z_crc32_combine64
+-#  define crc32_combine_gen     z_crc32_combine_gen
+-#  define crc32_combine_gen64   z_crc32_combine_gen64
+-#  define crc32_combine_op      z_crc32_combine_op
+-#  define crc32_z               z_crc32_z
+-#  define deflate               z_deflate
+-#  define deflateBound          z_deflateBound
+-#  define deflateCopy           z_deflateCopy
+-#  define deflateEnd            z_deflateEnd
+-#  define deflateGetDictionary  z_deflateGetDictionary
+-#  define deflateInit           z_deflateInit
+-#  define deflateInit2          z_deflateInit2
+-#  define deflateInit2_         z_deflateInit2_
+-#  define deflateInit_          z_deflateInit_
+-#  define deflateParams         z_deflateParams
+-#  define deflatePending        z_deflatePending
+-#  define deflatePrime          z_deflatePrime
+-#  define deflateReset          z_deflateReset
+-#  define deflateResetKeep      z_deflateResetKeep
+-#  define deflateSetDictionary  z_deflateSetDictionary
+-#  define deflateSetHeader      z_deflateSetHeader
+-#  define deflateTune           z_deflateTune
+-#  define deflate_copyright     z_deflate_copyright
+-#  define get_crc_table         z_get_crc_table
+-#  ifndef Z_SOLO
+-#    define gz_error              z_gz_error
+-#    define gz_intmax             z_gz_intmax
+-#    define gz_strwinerror        z_gz_strwinerror
+-#    define gzbuffer              z_gzbuffer
+-#    define gzclearerr            z_gzclearerr
+-#    define gzclose               z_gzclose
+-#    define gzclose_r             z_gzclose_r
+-#    define gzclose_w             z_gzclose_w
+-#    define gzdirect              z_gzdirect
+-#    define gzdopen               z_gzdopen
+-#    define gzeof                 z_gzeof
+-#    define gzerror               z_gzerror
+-#    define gzflush               z_gzflush
+-#    define gzfread               z_gzfread
+-#    define gzfwrite              z_gzfwrite
+-#    define gzgetc                z_gzgetc
+-#    define gzgetc_               z_gzgetc_
+-#    define gzgets                z_gzgets
+-#    define gzoffset              z_gzoffset
+-#    define gzoffset64            z_gzoffset64
+-#    define gzopen                z_gzopen
+-#    define gzopen64              z_gzopen64
+-#    ifdef _WIN32
+-#      define gzopen_w              z_gzopen_w
+-#    endif
+-#    define gzprintf              z_gzprintf
+-#    define gzputc                z_gzputc
+-#    define gzputs                z_gzputs
+-#    define gzread                z_gzread
+-#    define gzrewind              z_gzrewind
+-#    define gzseek                z_gzseek
+-#    define gzseek64              z_gzseek64
+-#    define gzsetparams           z_gzsetparams
+-#    define gztell                z_gztell
+-#    define gztell64              z_gztell64
+-#    define gzungetc              z_gzungetc
+-#    define gzvprintf             z_gzvprintf
+-#    define gzwrite               z_gzwrite
+-#  endif
+-#  define inflate               z_inflate
+-#  define inflateBack           z_inflateBack
+-#  define inflateBackEnd        z_inflateBackEnd
+-#  define inflateBackInit       z_inflateBackInit
+-#  define inflateBackInit_      z_inflateBackInit_
+-#  define inflateCodesUsed      z_inflateCodesUsed
+-#  define inflateCopy           z_inflateCopy
+-#  define inflateEnd            z_inflateEnd
+-#  define inflateGetDictionary  z_inflateGetDictionary
+-#  define inflateGetHeader      z_inflateGetHeader
+-#  define inflateInit           z_inflateInit
+-#  define inflateInit2          z_inflateInit2
+-#  define inflateInit2_         z_inflateInit2_
+-#  define inflateInit_          z_inflateInit_
+-#  define inflateMark           z_inflateMark
+-#  define inflatePrime          z_inflatePrime
+-#  define inflateReset          z_inflateReset
+-#  define inflateReset2         z_inflateReset2
+-#  define inflateResetKeep      z_inflateResetKeep
+-#  define inflateSetDictionary  z_inflateSetDictionary
+-#  define inflateSync           z_inflateSync
+-#  define inflateSyncPoint      z_inflateSyncPoint
+-#  define inflateUndermine      z_inflateUndermine
+-#  define inflateValidate       z_inflateValidate
+-#  define inflate_copyright     z_inflate_copyright
+-#  define inflate_fast          z_inflate_fast
+-#  define inflate_table         z_inflate_table
+-#  ifndef Z_SOLO
+-#    define uncompress            z_uncompress
+-#    define uncompress2           z_uncompress2
+-#  endif
+-#  define zError                z_zError
+-#  ifndef Z_SOLO
+-#    define zcalloc               z_zcalloc
+-#    define zcfree                z_zcfree
+-#  endif
+-#  define zlibCompileFlags      z_zlibCompileFlags
+-#  define zlibVersion           z_zlibVersion
+-
+-/* all zlib typedefs in zlib.h and zconf.h */
+-#  define Byte                  z_Byte
+-#  define Bytef                 z_Bytef
+-#  define alloc_func            z_alloc_func
+-#  define charf                 z_charf
+-#  define free_func             z_free_func
+-#  ifndef Z_SOLO
+-#    define gzFile                z_gzFile
+-#  endif
+-#  define gz_header             z_gz_header
+-#  define gz_headerp            z_gz_headerp
+-#  define in_func               z_in_func
+-#  define intf                  z_intf
+-#  define out_func              z_out_func
+-#  define uInt                  z_uInt
+-#  define uIntf                 z_uIntf
+-#  define uLong                 z_uLong
+-#  define uLongf                z_uLongf
+-#  define voidp                 z_voidp
+-#  define voidpc                z_voidpc
+-#  define voidpf                z_voidpf
+-
+-/* all zlib structs in zlib.h and zconf.h */
+-#  define gz_header_s           z_gz_header_s
+-#  define internal_state        z_internal_state
+-
+-#endif
+-
+-#if defined(__MSDOS__) && !defined(MSDOS)
+-#  define MSDOS
+-#endif
+-#if (defined(OS_2) || defined(__OS2__)) && !defined(OS2)
+-#  define OS2
+-#endif
+-#if defined(_WINDOWS) && !defined(WINDOWS)
+-#  define WINDOWS
+-#endif
+-#if defined(_WIN32) || defined(_WIN32_WCE) || defined(__WIN32__)
+-#  ifndef WIN32
+-#    define WIN32
+-#  endif
+-#endif
+-#if (defined(MSDOS) || defined(OS2) || defined(WINDOWS)) && !defined(WIN32)
+-#  if !defined(__GNUC__) && !defined(__FLAT__) && !defined(__386__)
+-#    ifndef SYS16BIT
+-#      define SYS16BIT
+-#    endif
+-#  endif
+-#endif
+-
+-/*
+- * Compile with -DMAXSEG_64K if the alloc function cannot allocate more
+- * than 64k bytes at a time (needed on systems with 16-bit int).
+- */
+-#ifdef SYS16BIT
+-#  define MAXSEG_64K
+-#endif
+-#ifdef MSDOS
+-#  define UNALIGNED_OK
+-#endif
+-
+-#ifdef __STDC_VERSION__
+-#  ifndef STDC
+-#    define STDC
+-#  endif
+-#  if __STDC_VERSION__ >= 199901L
+-#    ifndef STDC99
+-#      define STDC99
+-#    endif
+-#  endif
+-#endif
+-#if !defined(STDC) && (defined(__STDC__) || defined(__cplusplus))
+-#  define STDC
+-#endif
+-#if !defined(STDC) && (defined(__GNUC__) || defined(__BORLANDC__))
+-#  define STDC
+-#endif
+-#if !defined(STDC) && (defined(MSDOS) || defined(WINDOWS) || defined(WIN32))
+-#  define STDC
+-#endif
+-#if !defined(STDC) && (defined(OS2) || defined(__HOS_AIX__))
+-#  define STDC
+-#endif
+-
+-#if defined(__OS400__) && !defined(STDC)    /* iSeries (formerly AS/400). */
+-#  define STDC
+-#endif
+-
+-#ifndef STDC
+-#  ifndef const /* cannot use !defined(STDC) && !defined(const) on Mac */
+-#    define const       /* note: need a more gentle solution here */
+-#  endif
+-#endif
+-
+-#if defined(ZLIB_CONST) && !defined(z_const)
+-#  define z_const const
+-#else
+-#  define z_const
+-#endif
+-
+-#ifdef Z_SOLO
+-#  ifdef _WIN64
+-     typedef unsigned long long z_size_t;
+-#  else
+-     typedef unsigned long z_size_t;
+-#  endif
+-#else
+-#  define z_longlong long long
+-#  if defined(NO_SIZE_T)
+-     typedef unsigned NO_SIZE_T z_size_t;
+-#  elif defined(STDC)
+-#    include <stddef.h>
+-     typedef size_t z_size_t;
+-#  else
+-     typedef unsigned long z_size_t;
+-#  endif
+-#  undef z_longlong
+-#endif
+-
+-/* Maximum value for memLevel in deflateInit2 */
+-#ifndef MAX_MEM_LEVEL
+-#  ifdef MAXSEG_64K
+-#    define MAX_MEM_LEVEL 8
+-#  else
+-#    define MAX_MEM_LEVEL 9
+-#  endif
+-#endif
+-
+-/* Maximum value for windowBits in deflateInit2 and inflateInit2.
+- * WARNING: reducing MAX_WBITS makes minigzip unable to extract .gz files
+- * created by gzip. (Files created by minigzip can still be extracted by
+- * gzip.)
+- */
+-#ifndef MAX_WBITS
+-#  define MAX_WBITS   15 /* 32K LZ77 window */
+-#endif
+-
+-/* The memory requirements for deflate are (in bytes):
+-            (1 << (windowBits+2)) +  (1 << (memLevel+9))
+- that is: 128K for windowBits=15  +  128K for memLevel = 8  (default values)
+- plus a few kilobytes for small objects. For example, if you want to reduce
+- the default memory requirements from 256K to 128K, compile with
+-     make CFLAGS="-O -DMAX_WBITS=14 -DMAX_MEM_LEVEL=7"
+- Of course this will generally degrade compression (there's no free lunch).
+-
+-   The memory requirements for inflate are (in bytes) 1 << windowBits
+- that is, 32K for windowBits=15 (default value) plus about 7 kilobytes
+- for small objects.
+-*/
+-
+-                        /* Type declarations */
+-
+-#ifndef OF /* function prototypes */
+-#  ifdef STDC
+-#    define OF(args)  args
+-#  else
+-#    define OF(args)  ()
+-#  endif
+-#endif
+-
+-/* The following definitions for FAR are needed only for MSDOS mixed
+- * model programming (small or medium model with some far allocations).
+- * This was tested only with MSC; for other MSDOS compilers you may have
+- * to define NO_MEMCPY in zutil.h.  If you don't need the mixed model,
+- * just define FAR to be empty.
+- */
+-#ifdef SYS16BIT
+-#  if defined(M_I86SM) || defined(M_I86MM)
+-     /* MSC small or medium model */
+-#    define SMALL_MEDIUM
+-#    ifdef _MSC_VER
+-#      define FAR _far
+-#    else
+-#      define FAR far
+-#    endif
+-#  endif
+-#  if (defined(__SMALL__) || defined(__MEDIUM__))
+-     /* Turbo C small or medium model */
+-#    define SMALL_MEDIUM
+-#    ifdef __BORLANDC__
+-#      define FAR _far
+-#    else
+-#      define FAR far
+-#    endif
+-#  endif
+-#endif
+-
+-#if defined(WINDOWS) || defined(WIN32)
+-   /* If building or using zlib as a DLL, define ZLIB_DLL.
+-    * This is not mandatory, but it offers a little performance increase.
+-    */
+-#  ifdef ZLIB_DLL
+-#    if defined(WIN32) && (!defined(__BORLANDC__) || (__BORLANDC__ >= 0x500))
+-#      ifdef ZLIB_INTERNAL
+-#        define ZEXTERN extern __declspec(dllexport)
+-#      else
+-#        define ZEXTERN extern __declspec(dllimport)
+-#      endif
+-#    endif
+-#  endif  /* ZLIB_DLL */
+-   /* If building or using zlib with the WINAPI/WINAPIV calling convention,
+-    * define ZLIB_WINAPI.
+-    * Caution: the standard ZLIB1.DLL is NOT compiled using ZLIB_WINAPI.
+-    */
+-#  ifdef ZLIB_WINAPI
+-#    ifdef FAR
+-#      undef FAR
+-#    endif
+-#    ifndef WIN32_LEAN_AND_MEAN
+-#      define WIN32_LEAN_AND_MEAN
+-#    endif
+-#    include <windows.h>
+-     /* No need for _export, use ZLIB.DEF instead. */
+-     /* For complete Windows compatibility, use WINAPI, not __stdcall. */
+-#    define ZEXPORT WINAPI
+-#    ifdef WIN32
+-#      define ZEXPORTVA WINAPIV
+-#    else
+-#      define ZEXPORTVA FAR CDECL
+-#    endif
+-#  endif
+-#endif
+-
+-#if defined (__BEOS__)
+-#  ifdef ZLIB_DLL
+-#    ifdef ZLIB_INTERNAL
+-#      define ZEXPORT   __declspec(dllexport)
+-#      define ZEXPORTVA __declspec(dllexport)
+-#    else
+-#      define ZEXPORT   __declspec(dllimport)
+-#      define ZEXPORTVA __declspec(dllimport)
+-#    endif
+-#  endif
+-#endif
+-
+-#ifndef ZEXTERN
+-#  define ZEXTERN extern
+-#endif
+-#ifndef ZEXPORT
+-#  define ZEXPORT
+-#endif
+-#ifndef ZEXPORTVA
+-#  define ZEXPORTVA
+-#endif
+-
+-#ifndef FAR
+-#  define FAR
+-#endif
+-
+-#if !defined(__MACTYPES__)
+-typedef unsigned char  Byte;  /* 8 bits */
+-#endif
+-typedef unsigned int   uInt;  /* 16 bits or more */
+-typedef unsigned long  uLong; /* 32 bits or more */
+-
+-#ifdef SMALL_MEDIUM
+-   /* Borland C/C++ and some old MSC versions ignore FAR inside typedef */
+-#  define Bytef Byte FAR
+-#else
+-   typedef Byte  FAR Bytef;
+-#endif
+-typedef char  FAR charf;
+-typedef int   FAR intf;
+-typedef uInt  FAR uIntf;
+-typedef uLong FAR uLongf;
+-
+-#ifdef STDC
+-   typedef void const *voidpc;
+-   typedef void FAR   *voidpf;
+-   typedef void       *voidp;
+-#else
+-   typedef Byte const *voidpc;
+-   typedef Byte FAR   *voidpf;
+-   typedef Byte       *voidp;
+-#endif
+-
+-#if !defined(Z_U4) && !defined(Z_SOLO) && defined(STDC)
+-#  include <limits.h>
+-#  if (UINT_MAX == 0xffffffffUL)
+-#    define Z_U4 unsigned
+-#  elif (ULONG_MAX == 0xffffffffUL)
+-#    define Z_U4 unsigned long
+-#  elif (USHRT_MAX == 0xffffffffUL)
+-#    define Z_U4 unsigned short
+-#  endif
+-#endif
+-
+-#ifdef Z_U4
+-   typedef Z_U4 z_crc_t;
+-#else
+-   typedef unsigned long z_crc_t;
+-#endif
+-
+-#ifdef HAVE_UNISTD_H    /* may be set to #if 1 by ./configure */
+-#  define Z_HAVE_UNISTD_H
+-#endif
+-
+-#ifdef HAVE_STDARG_H    /* may be set to #if 1 by ./configure */
+-#  define Z_HAVE_STDARG_H
+-#endif
+-
+-#ifdef STDC
+-#  ifndef Z_SOLO
+-#    include <sys/types.h>      /* for off_t */
+-#  endif
+-#endif
+-
+-#if defined(STDC) || defined(Z_HAVE_STDARG_H)
+-#  ifndef Z_SOLO
+-#    include <stdarg.h>         /* for va_list */
+-#  endif
+-#endif
+-
+-#ifdef _WIN32
+-#  ifndef Z_SOLO
+-#    include <stddef.h>         /* for wchar_t */
+-#  endif
+-#endif
+-
+-/* a little trick to accommodate both "#define _LARGEFILE64_SOURCE" and
+- * "#define _LARGEFILE64_SOURCE 1" as requesting 64-bit operations, (even
+- * though the former does not conform to the LFS document), but considering
+- * both "#undef _LARGEFILE64_SOURCE" and "#define _LARGEFILE64_SOURCE 0" as
+- * equivalently requesting no 64-bit operations
+- */
+-#if defined(_LARGEFILE64_SOURCE) && -_LARGEFILE64_SOURCE - -1 == 1
+-#  undef _LARGEFILE64_SOURCE
+-#endif
+-
+-#ifndef Z_HAVE_UNISTD_H
+-#  ifdef __WATCOMC__
+-#    define Z_HAVE_UNISTD_H
+-#  endif
+-#endif
+-#ifndef Z_HAVE_UNISTD_H
+-#  if defined(_LARGEFILE64_SOURCE) && !defined(_WIN32)
+-#    define Z_HAVE_UNISTD_H
+-#  endif
+-#endif
+-#ifndef Z_SOLO
+-#  if defined(Z_HAVE_UNISTD_H)
+-#    include <unistd.h>         /* for SEEK_*, off_t, and _LFS64_LARGEFILE */
+-#    ifdef VMS
+-#      include <unixio.h>       /* for off_t */
+-#    endif
+-#    ifndef z_off_t
+-#      define z_off_t off_t
+-#    endif
+-#  endif
+-#endif
+-
+-#if defined(_LFS64_LARGEFILE) && _LFS64_LARGEFILE-0
+-#  define Z_LFS64
+-#endif
+-
+-#if defined(_LARGEFILE64_SOURCE) && defined(Z_LFS64)
+-#  define Z_LARGE64
+-#endif
+-
+-#if defined(_FILE_OFFSET_BITS) && _FILE_OFFSET_BITS-0 == 64 && defined(Z_LFS64)
+-#  define Z_WANT64
+-#endif
+-
+-#if !defined(SEEK_SET) && !defined(Z_SOLO)
+-#  define SEEK_SET        0       /* Seek from beginning of file.  */
+-#  define SEEK_CUR        1       /* Seek from current position.  */
+-#  define SEEK_END        2       /* Set file pointer to EOF plus "offset" */
+-#endif
+-
+-#ifndef z_off_t
+-#  define z_off_t long
+-#endif
+-
+-#if !defined(_WIN32) && defined(Z_LARGE64)
+-#  define z_off64_t off64_t
+-#else
+-#  if defined(_WIN32) && !defined(__GNUC__)
+-#    define z_off64_t __int64
+-#  else
+-#    define z_off64_t z_off_t
+-#  endif
+-#endif
+-
+-/* MVS linker does not support external names larger than 8 bytes */
+-#if defined(__MVS__)
+-  #pragma map(deflateInit_,"DEIN")
+-  #pragma map(deflateInit2_,"DEIN2")
+-  #pragma map(deflateEnd,"DEEND")
+-  #pragma map(deflateBound,"DEBND")
+-  #pragma map(inflateInit_,"ININ")
+-  #pragma map(inflateInit2_,"ININ2")
+-  #pragma map(inflateEnd,"INEND")
+-  #pragma map(inflateSync,"INSY")
+-  #pragma map(inflateSetDictionary,"INSEDI")
+-  #pragma map(compressBound,"CMBND")
+-  #pragma map(inflate_table,"INTABL")
+-  #pragma map(inflate_fast,"INFA")
+-  #pragma map(inflate_copyright,"INCOPY")
+-#endif
+-
+-#endif /* ZCONF_H */

@@ -71,6 +71,30 @@ int main(int argc, char** argv)
     auto requests = retro_lobby::findRooms(requestRoot, "AIRiOS-12345678", "AIRiOS-12345678");
     assert(requests.size() == 1 && requests[0].port == 50000);
     assert(retro_lobby::findRooms(requestRoot, "", "AIRiOS-OTHER").empty());
+
+    Json::Value roomsByMode = parse("[" + valid + "]");
+    Json::Value competitionRoom = roomsByMode[0];
+    competitionRoom["fields"]["game_name"] = "Sonic3AIR-iOS-competition";
+    competitionRoom["fields"]["username"] = "Racer";
+    roomsByMode.append(competitionRoom);
+    const auto coopHosts = retro_lobby::findRooms(roomsByMode, "");
+    const auto competitionHosts = retro_lobby::findRooms(roomsByMode, "", {}, true);
+    assert(coopHosts.size() == 1 && coopHosts[0].username == "AIRiOS-12345678");
+    assert(competitionHosts.size() == 1 && competitionHosts[0].username == "Racer");
+    assert(retro_lobby::announceBody("Racer", 28840, {}, true).find("&game_name=Sonic3AIR-iOS-competition&") != std::string::npos);
+
+    Json::Value competitionRequest = requestRoot[0];
+    competitionRequest["fields"]["game_name"] = "Sonic3AIR-iOS-competition-request";
+    competitionRequest["fields"]["username"] = "Challenger";
+    requestRoot.append(competitionRequest);
+    const auto coopRequests = retro_lobby::findRooms(requestRoot, "", "AIRiOS-12345678");
+    const auto competitionRequests = retro_lobby::findRooms(requestRoot, "", "AIRiOS-12345678", true);
+    assert(coopRequests.size() == 1 && coopRequests[0].username == "AIRiOS-87654321");
+    assert(competitionRequests.size() == 1 && competitionRequests[0].username == "Challenger");
+    assert(retro_lobby::findRooms(requestRoot, "", "Racer", true).empty());
+    assert(retro_lobby::announceBody("Challenger", 50000, "AIRiOS-12345678", true)
+        .find("&game_name=Sonic3AIR-iOS-competition-request&") != std::string::npos);
+
     assert(retro_lobby::findRooms(parse("[" + valid + "]"), "AIRiOS-12345678").empty());
     assert(retro_lobby::findRooms(parse("{}"), "").empty());
     assert(retro_lobby::findRooms(parse("[1,null,{}, {\"fields\":[]} ]"), "").empty());

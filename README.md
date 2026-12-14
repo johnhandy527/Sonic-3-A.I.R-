@@ -8,7 +8,13 @@
 
 <!-- coderabbit-ai-generated-section:v1:4de152fcab4b51a05c9bf4c33abbff75df9bcaeb587283dad1fb4247fa33735c -->
 
-This port builds Sonic 3 A.I.R. for arm64 iPhones and iPads and adds two-player online co-op with Quick Match and direct connections. It applies the [iOS patch](patches/ios-online-coop.patch) to a pinned [upstream Sonic 3 A.I.R. revision](https://github.com/Eukaryot/sonic3air/tree/e2891d639a31daaee2381102b18c8c9964ef3f10). The IPA does not include a ROM.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a289f38ebf2f225a56eb224da0a3e2431c7f27c0b1d647829abce27dabb774bb -->
+
+This port builds Sonic 3 A.I.R. for arm64 iPhones and iPads. It adds online co-op and two-player Competition races, with rooms listed in the RetroArch lobby. The build applies the [iOS co-op patch](patches/ios-online-coop.patch) and [Competition patch](patches/ios-online-competition.patch) to a pinned [upstream Sonic 3 A.I.R. revision](https://github.com/Eukaryot/sonic3air/tree/e2891d639a31daaee2381102b18c8c9964ef3f10). The IPA does not include a ROM.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -34,14 +40,32 @@ On both devices, use the same IPA and compatible ROM. Disable developer mode and
 
 <!-- coderabbit-ai-generated-section:v1:cc3f8d6b62a5b8e013920acb5e68a470996df3150ee2a7ded177d87071e0f7b4 -->
 
-- **RetroArch lobby:** Open **Online Co-op → RetroArch lobby**. Select an iOS host, or choose **Host public room** and wait for a player. Both players need this updated build; older lobby builds are incompatible. The games use automatic UDP hole punching to connect directly without router port forwarding. Some NATs and firewalls prevent direct connections. The game uses the Sonic 3 A.I.R. server to discover each UDP address; the public lobby publishes both players’ IP addresses and ports over unencrypted HTTP. Rooms may remain visible for up to 45 seconds after hosting stops.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:84c7495bda3fe8859e854c416026618dd42f271d2bdd32db7b92759206c599eb -->
+
+- **RetroArch lobby:** Open **Online Co-op** to browse rooms automatically. Select an iOS host, or choose **Host public room** and wait for a player. This uses UDP hole punching without router port forwarding or address entry. Some networks block direct connections. The Sonic 3 A.I.R. server discovers each UDP address, and the public lobby publishes both players’ IP addresses and ports over unencrypted HTTP. Rooms may remain visible for up to 45 seconds after hosting stops. Pick **Manual connection** for the following options.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 - **Quick Match:** Enter the same reachable matchmaker address on both devices and tap **Quick Match**. The player who queues first plays Sonic; the other plays Tails.
 - **Direct co-op:** One player taps **Host** and shares a reachable IPv4 address. The other enters it and taps **Join**. Direct hosting listens on UDP 28840. On the same Wi-Fi, allow Local Network access when iOS asks.
 - Press **B** to cancel while waiting or **Start** to leave during play.
 
-These options use direct connections. Unity Relay is not configured in this build.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a0aa91297238d3d06193e5e31391688d72741affe185d94bb9f9c4eeca24c494 -->
+
+### Race online in Competition Mode
+
+1. Both players open **Online Competition** from the main menu. This opens the RetroArch lobby automatically.
+2. One player taps **Host public room**. The other selects that room. No address entry, relay, or router port forwarding is required.
+3. Pick **Grand Prix** or **Match Race**. Each player uses their own controls, and both see the split screen. Press **A** to confirm choices and **Start** to leave.
+
+Competition rooms are separate from co-op rooms. Competition Time Attack is available from the local mode. The public lobby lists each player’s IP address and UDP port. Some networks block direct connections.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
