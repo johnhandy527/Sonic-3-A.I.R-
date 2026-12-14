@@ -101,7 +101,13 @@ With **Time Attack Ghosts** enabled in Options, one ghost slot is used for the r
 
 <!-- /coderabbit-ai-generated:v1 -->
 
-This build includes support for loading staff recordings. To bundle authorized recordings in a custom build, place the named files under `Oxygen/sonic3air/build/_xcode/data/staff-ghosts/` before archiving. A compatible file in the app's Files folder takes precedence.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:f9795fa8e9554c78cc502ea57d1192748e165f17c4c2a7a4d2ee28841b3107eb -->
+
+This build includes one prerecorded red Staff Ghost: Angel Island Act 1, Tails (3:45.03). Other acts and characters can use recordings you save or import. To bundle more authorized recordings, add the named `.s3rec` files to `staff-ghosts/` before building. A compatible file in the app's Files folder takes precedence.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Build the IPA
 

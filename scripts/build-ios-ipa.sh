@@ -17,7 +17,7 @@ if [[ "$output" != *.ipa || -e "$output" || -L "$output" ]]; then
   echo "Choose a new output path ending in .ipa: $output" >&2
   exit 1
 fi
-for file in enginedata.bin gamedata.bin audiodata.bin scripts/main.lemon; do
+for file in enginedata.bin gamedata.bin audiodata.bin scripts/main.lemon staff-ghosts/zone01_aiz1_tails.s3rec; do
   if [[ ! -s "$project/data/$file" ]]; then
     echo "Missing app data: $project/data/$file" >&2
     exit 1
@@ -38,7 +38,7 @@ app="$staging/Sonic3AIR.xcarchive/Products/Applications/sonic3air-ios.app"
 executable="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Info.plist")"
 xcrun lipo "$app/$executable" -verify_arch arm64
 xcrun vtool -show-build "$app/$executable" | grep -E 'platform[[:space:]]+IOS[[:space:]]*$'
-for file in enginedata.bin gamedata.bin audiodata.bin scripts/main.lemon; do
+for file in enginedata.bin gamedata.bin audiodata.bin scripts/main.lemon staff-ghosts/zone01_aiz1_tails.s3rec; do
   test -s "$app/data/$file"
 done
 

@@ -63,6 +63,14 @@ def main() -> None:
     if not (data / "scripts/main.lemon").is_file():
         raise ValueError("Cannot find the game script entry point")
 
+    # Include staff replays separately from game data so players can override
+    # them with recordings in their own app data folder.
+    staff_ghosts = Path(__file__).resolve().parent.parent / "staff-ghosts"
+    destination = data / "staff-ghosts"
+    destination.mkdir(parents=True, exist_ok=True)
+    for ghost in sorted(staff_ghosts.glob("*.s3rec")):
+        shutil.copyfile(ghost, destination / ghost.name)
+
 
 if __name__ == "__main__":
     main()
