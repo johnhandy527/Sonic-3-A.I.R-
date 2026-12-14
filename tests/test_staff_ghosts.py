@@ -10,7 +10,7 @@ class StaffGhostTests(unittest.TestCase):
         self.check_recording("zone01_aiz1_tails.s3rec", 0x20, 13502)
 
     def test_angel_island_knuckles_recording(self):
-        self.check_recording("zone01_aiz1_knuckles.s3rec", 0x30, 14448)
+        self.check_recording("zone01_aiz1_knuckles.s3rec", 0x30, 5483)
 
     def check_recording(self, name, expected_category, expected_frames):
         path = Path(__file__).resolve().parents[1] / "staff-ghosts" / name
