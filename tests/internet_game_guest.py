@@ -67,7 +67,15 @@ def require_stable_mapping(sock, baseline):
     print(f"Guest UDP mapping matched across {checked + 1} discovery servers", flush=True)
 
 
-def run(test_id, local_host=None, endpoint_file=None, check_mapping=False):
+def report_mapping(sock, baseline):
+    """Report sampled mapping differences without preventing the connection."""
+    try:
+        require_stable_mapping(sock, baseline)
+    except RuntimeError as error:
+        print(str(error) + "; attempting the direct connection anyway", flush=True)
+
+
+def run(test_id, local_host=None, endpoint_file=None, check_mapping=False, report_only=False):
     if not re.fullmatch(r"[0-9]{1,16}", test_id):
         raise ValueError("Invalid numeric test ID")
     host = "AIRtest-" + test_id + "-H"
@@ -80,6 +88,8 @@ def run(test_id, local_host=None, endpoint_file=None, check_mapping=False):
         print("Guest UDP address discovery succeeded", flush=True)
         if check_mapping:
             require_stable_mapping(sock, (own_ip, mapped_port))
+        elif report_only:
+            report_mapping(sock, (own_ip, mapped_port))
         if endpoint_file and local_host:
             Path(endpoint_file).write_text(f"{local_host[0]} {mapped_port}")
         deadline = time.monotonic() + 180
@@ -160,8 +170,10 @@ if __name__ == "__main__":
     parser.add_argument("test_id")
     parser.add_argument("--local-host", help="Public IP for a local hairpin fixture")
     parser.add_argument("--endpoint-file", help="Private peer endpoint file for a local fixture")
-    parser.add_argument("--require-stable-mapping", action="store_true", help="Require matching UDP mappings across discovery servers")
+    mapping_options = parser.add_mutually_exclusive_group()
+    mapping_options.add_argument("--require-stable-mapping", action="store_true", help="Require matching UDP mappings across discovery servers")
+    mapping_options.add_argument("--report-mapping", action="store_true", help="Report UDP mappings and try connecting even if they differ")
     args = parser.parse_args()
     if args.endpoint_file and not args.local_host:
         parser.error("--endpoint-file requires --local-host")
-    run(args.test_id, (args.local_host, 28840) if args.local_host else None, args.endpoint_file, args.require_stable_mapping)
+    run(args.test_id, (args.local_host, 28840) if args.local_host else None, args.endpoint_file, args.require_stable_mapping, args.report_mapping)

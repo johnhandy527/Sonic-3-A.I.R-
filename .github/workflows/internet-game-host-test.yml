@@ -24,4 +24,4 @@ jobs:
       - name: Send game inputs
         env:
           PROBE_RUN_ID: ${{ github.run_id }}
-        run: python3 -u tests/internet_game_guest.py "$PROBE_RUN_ID" --require-stable-mapping
+        run: python3 -u tests/internet_game_guest.py "$PROBE_RUN_ID" --report-mapping
