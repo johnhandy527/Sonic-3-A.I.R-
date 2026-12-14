@@ -1,0 +1,23 @@
+name: Internet real-host test
+
+# A local real game host must be started with the same workflow run ID.
+# The runner is a ROM-free protocol client; this is not two-game validation.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'tests/internet_game_guest.py'
+
+permissions:
+  contents: read
+
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Send game inputs
+        env:
+          PROBE_RUN_ID: ${{ github.run_id }}
+        run: python3 -u tests/internet_game_guest.py "$PROBE_RUN_ID"
