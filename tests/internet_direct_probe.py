@@ -139,8 +139,7 @@ def run(role, test_id):
                     if match[0] == own_ip:
                         raise RuntimeError("Both peers have the same public IP; separate networks not established")
                     seen_other_ip = True
-                    if not changed_port_seen or peer is None or match[0] != peer[0]:
-                        peer = match
+                    peer = match
             if peer:
                 sock.sendto(punch, peer)
                 sock.sendto(message + (b"H" if role == "host" else b"G"), peer)
@@ -149,12 +148,11 @@ def run(role, test_id):
                 result = classify_test_packet(data, sender, peer, message + (b"G" if role == "host" else b"H"))
                 if peer and sender[0] == peer[0] and result == "unrelated":
                     same_ip_other_packets += 1
-                if result != "unrelated":
-                    if result == "changed-port":
-                        changed_port_seen = True
-                        # Diagnostic only: the production game does not do this.
+                if result == "changed-port":
+                    if not changed_port_seen:
                         print("Test packet arrived from the advertised IP on a different port", flush=True)
-                        peer = sender
+                    changed_port_seen = True
+                elif result == "advertised":
                     if role == "host":
                         got_ping = True
                         for _ in range(12):

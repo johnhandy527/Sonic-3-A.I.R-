@@ -4,9 +4,6 @@ name: Pair internet diagnostics
 # lobby entries. They do not send a ROM or exercise actual gameplay.
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'tests/internet_direct_probe.py'
 
 permissions:
   contents: read
