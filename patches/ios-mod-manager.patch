@@ -15,18 +15,19 @@ index 0b9027d..e05b314 100644
  
  		// Get the local path inside the zip file
 diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm
-index e37bbdd..2db0a47 100644
+index e37bbdd..345f79a 100644
 --- a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm
 +++ b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm
-@@ -7,6 +7,7 @@
+@@ -7,6 +7,8 @@
  #include "sonic3air/GameArgumentsReader.h"
  #include "sonic3air/menu/MainMenu.h"
  #include "oxygen/platform/PlatformFunctions.h"
 +#include "oxygen/file/ZipFileProvider.h"
++#include "oxygen/helper/JsonHelper.h"
  #include <SDL_syswm.h>
  #include <charconv>
  #include "oxygen/network/netplay/NetplayManager.h"
-@@ -90,6 +91,126 @@ static void showManualCoopDialog(UIViewController* controller)
+@@ -90,6 +92,126 @@ static void showManualCoopDialog(UIViewController* controller)
  
  #include "RetroLobbyIOS.h"
  
@@ -81,9 +82,9 @@ index e37bbdd..2db0a47 100644
 +						std::vector<uint8> contents;
 +						if (archive.readFile(entry.mPath + entry.mFilename, contents))
 +						{
-+							NSData* json = [NSData dataWithBytes:contents.data() length:contents.size()];
-+							id manifest = [NSJSONSerialization JSONObjectWithData:json options:0 error:nil];
-+							if ([manifest isKindOfClass:NSDictionary.class])
++							std::string errors;
++							const Json::Value manifest = JsonHelper::loadFromMemory(contents, &errors);
++							if (errors.empty() && manifest.isObject())
 +							{
 +								hasManifest = true;
 +								break;
