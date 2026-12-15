@@ -3,12 +3,6 @@ name: Pair internet diagnostics
 # Test-only lobby entries expire after the run; no ROM or game data is sent.
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - coderabbit/ios-sonic-air-multiplayer/f299a917
-    paths:
-      - .github/workflows/internet-pair-diagnostics.yml
-      - .github/run-internet-pair.py
 
 permissions:
   contents: read
