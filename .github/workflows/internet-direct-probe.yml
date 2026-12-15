@@ -5,11 +5,6 @@ name: Direct internet probe
 # python3 tests/internet_direct_probe.py host <run-id>
 # python3 tests/internet_direct_probe.py guest <run-id>
 on:
-  push:
-    branches:
-      - coderabbit/ios-sonic-air-multiplayer/f299a917
-    paths:
-      - .github/workflows/internet-direct-probe.yml
   workflow_dispatch:
     inputs:
       runner_role:
@@ -26,27 +21,12 @@ permissions:
 
 jobs:
   probe:
-    runs-on: macos-15
+    runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Connect test peer
         env:
           PROBE_RUN_ID: ${{ github.run_id }}
-          PROBE_ROLE: ${{ inputs.runner_role || 'guest' }}
-        run: |
-          python3 -u - <<'PYCODE'
-          import os, sys
-          sys.path.insert(0, 'tests')
-          import internet_direct_probe as probe
-          import stun_mapping_diagnostics as mapping
-          discover = probe.discover
-          def checked(sock):
-              endpoint = discover(sock)
-              for host, port in [('stun.l.google.com',19302), ('stun.cloudflare.com',3478)]:
-                  observed = mapping.stun(sock, host, port)
-                  print('STUN sample matched original UDP mapping:', observed == endpoint, flush=True)
-              return endpoint
-          probe.discover = checked
-          probe.run(os.environ['PROBE_ROLE'], os.environ['PROBE_RUN_ID'])
-          PYCODE
+          PROBE_ROLE: ${{ inputs.runner_role }}
+        run: python3 tests/internet_direct_probe.py "$PROBE_ROLE" "$PROBE_RUN_ID"
