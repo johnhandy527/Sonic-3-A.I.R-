@@ -1,12 +1,19 @@
 name: Direct internet probe
 
 # GitHub requires this workflow on the default branch for manual dispatch.
-# Once its probe step starts, run the opposite role locally:
-# python3 tests/internet_direct_probe.py host <run-id>
-# python3 tests/internet_direct_probe.py guest <run-id>
+# Start the opposite role locally after getting the run ID. The helper waits
+# for a runner to start before beginning the UDP probe's timeout:
+# python3 .github/run-direct-probe.py host <run-id>
 on:
   workflow_dispatch:
     inputs:
+      runner:
+        description: Hosted runner for the test peer
+        type: choice
+        default: ubuntu-24.04
+        options:
+          - ubuntu-24.04
+          - macos-15
       runner_role:
         description: Role used by the hosted runner
         required: true
@@ -21,12 +28,34 @@ permissions:
 
 jobs:
   probe:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - name: Connect test peer
+      - name: Connect ${{ inputs.runner_role }} peer
         env:
           PROBE_RUN_ID: ${{ github.run_id }}
           PROBE_ROLE: ${{ inputs.runner_role }}
-        run: python3 tests/internet_direct_probe.py "$PROBE_ROLE" "$PROBE_RUN_ID"
+        run: |
+          python3 -B -u - <<'PYCODE'
+          import os, sys
+          sys.path.insert(0, 'tests')
+          import internet_direct_probe as probe
+          from stun_mapping_diagnostics import stun
+
+          discover = probe.discover
+
+          def sample_mapping(sock):
+              endpoint = discover(sock)
+              for host, port in [('stun.l.google.com', 19302), ('stun.cloudflare.com', 3478)]:
+                  try:
+                      matched = stun(sock, host, port) == endpoint
+                  except (OSError, ValueError) as error:
+                      print(f"{host}: STUN sample unavailable ({type(error).__name__})")
+                  else:
+                      print(f"{host}: STUN sample matched original UDP mapping: {matched}")
+              return endpoint
+
+          probe.discover = sample_mapping
+          probe.run(os.environ['PROBE_ROLE'], os.environ['PROBE_RUN_ID'])
+          PYCODE
