@@ -8,17 +8,30 @@ name: Internet real-host test
 # GitHub requires this workflow on the default branch for manual dispatch.
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Guest runner used to sample another network
+        type: choice
+        default: ubuntu-24.04
+        options:
+          - ubuntu-24.04
+          - macos-15
+  push:
+    branches:
+      - coderabbit/ios-sonic-air-multiplayer/f299a917
+    paths:
+      - .github/workflows/internet-game-host-test.yml
 
 permissions:
   contents: read
 
 jobs:
   guest:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Send game inputs
         env:
           PROBE_RUN_ID: ${{ github.run_id }}
-        run: python3 -u tests/internet_game_guest.py "$PROBE_RUN_ID" --report-mapping
+        run: python3 -u tests/internet_game_guest.py "$PROBE_RUN_ID" --require-stable-mapping
