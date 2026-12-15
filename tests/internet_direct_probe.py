@@ -119,8 +119,6 @@ def run(role, test_id):
         peer = None
         last_announce = 0.0
         last_lookup = 0.0
-        got_ping = False
-        got_pong = False
         seen_other_ip = False
         changed_port_seen = False
         same_ip_other_packets = 0
@@ -142,10 +140,11 @@ def run(role, test_id):
                     peer = match
             if peer:
                 sock.sendto(punch, peer)
-                sock.sendto(message + (b"H" if role == "host" else b"G"), peer)
+                if role == "guest":
+                    sock.sendto(message + b"PING", peer)
             try:
                 data, sender = sock.recvfrom(1024)
-                result = classify_test_packet(data, sender, peer, message + (b"G" if role == "host" else b"H"))
+                result = classify_test_packet(data, sender, peer, message + (b"PING" if role == "host" else b"PONG"))
                 if peer and sender[0] == peer[0] and result == "unrelated":
                     same_ip_other_packets += 1
                 if result == "changed-port":
@@ -154,18 +153,17 @@ def run(role, test_id):
                     changed_port_seen = True
                 elif result == "advertised":
                     if role == "host":
-                        got_ping = True
+                        # A reply proves that the guest's packet reached the host.
                         for _ in range(12):
-                            sock.sendto(message + b"H", peer)
+                            sock.sendto(message + b"PONG", peer)
                             time.sleep(0.1)
                         print("Received and replied over direct UDP from a different public IP", flush=True)
                         return
-                    got_pong = True
-                    print("Received and sent direct UDP across different public IPs", flush=True)
+                    print("Confirmed a direct UDP round trip with a different public IP", flush=True)
                     return
             except socket.timeout:
                 pass
-        raise TimeoutError(f"Direct test incomplete (peer discovered: {seen_other_ip}, received test packet: {got_ping or got_pong}, changed port: {changed_port_seen}, other packets from advertised IP: {same_ip_other_packets})")
+        raise TimeoutError(f"Direct test incomplete (peer discovered: {seen_other_ip}, changed port: {changed_port_seen}, other packets from advertised IP: {same_ip_other_packets})")
 
 
 if __name__ == "__main__":
