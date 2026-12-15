@@ -7,11 +7,6 @@ name: Internet real-host test
 # The runner is a ROM-free protocol client; this is not two-game validation.
 # GitHub requires this workflow on the default branch for manual dispatch.
 on:
-  push:
-    branches:
-      - coderabbit/ios-sonic-air-multiplayer/f299a917
-    paths:
-      - .github/workflows/internet-game-host-test.yml
   workflow_dispatch:
     inputs:
       runner:
@@ -31,7 +26,7 @@ permissions:
 
 jobs:
   guest:
-    runs-on: ${{ inputs.runner || 'ubuntu-24.04' }}
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
