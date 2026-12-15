@@ -87,7 +87,19 @@ Competition rooms are separate from co-op rooms. Competition Time Attack is avai
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:912b42056bd70a76d0f060d02dceffe2a847afb5d0da4649a87b9b62ca3ff073 -->
+
+### Manage mods on iOS
+
+Open **Mods → Import Mod ZIP** to select a Sonic 3 A.I.R. add-on from Files. The manager copies the ZIP into the app’s mods folder and opens the installed list. Enable the add-on there when you’re ready. Existing ZIPs with the same name are kept.
+
+**Manage Installed Mods** opens the list directly. For unpacked add-ons, place the folder containing `mod.json` under **Files → On My iPhone / iPad → Sonic 3 AIR → mods**, then reopen the Mods menu. Disable active mods before joining online play.
+
 ### Put a Quick Match queue online
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 The IPA has no built-in public matchmaker. Put the included service on a host that can receive public IPv4 traffic on **UDP 28841**, and share its hostname with the players:
 

@@ -18,3 +18,4 @@ git -C "$destination" -c advice.detachedHead=false -c core.autocrlf=false checko
 git -C "$destination" apply --index --whitespace=nowarn "$root/patches/ios-online-coop.patch"
 git -C "$destination" apply --index --whitespace=nowarn "$root/patches/ios-online-competition.patch"
 git -C "$destination" apply --index --whitespace=nowarn "$root/patches/ios-join-match.patch"
+git -C "$destination" apply --index --whitespace=nowarn "$root/patches/ios-mod-manager.patch"

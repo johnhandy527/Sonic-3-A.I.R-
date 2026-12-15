@@ -1,0 +1,242 @@
+diff --git a/Oxygen/oxygenengine/source/oxygen/file/ZipFileProvider.cpp b/Oxygen/oxygenengine/source/oxygen/file/ZipFileProvider.cpp
+index 0b9027d..e05b314 100644
+--- a/Oxygen/oxygenengine/source/oxygen/file/ZipFileProvider.cpp
++++ b/Oxygen/oxygenengine/source/oxygen/file/ZipFileProvider.cpp
+@@ -354,9 +354,9 @@ bool ZipFileProvider::scanZipFile(const std::wstring& zipFilename)
+ 	{
+ 		// Get file info
+ 		unz_file_info64 fileInfo;
+-		char localFilename[256];
++		char localFilename[256] = {};
+ 		result = unzGetCurrentFileInfo64(mInternal.mZipFile, &fileInfo, localFilename, sizeof(localFilename), nullptr, 0, nullptr, 0);
+-		if (result != UNZ_OK)
++		if (result != UNZ_OK || fileInfo.size_filename >= sizeof(localFilename))
+ 			return false;
+ 
+ 		// Get the local path inside the zip file
+diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm
+index e37bbdd..2db0a47 100644
+--- a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm
++++ b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm
+@@ -7,6 +7,7 @@
+ #include "sonic3air/GameArgumentsReader.h"
+ #include "sonic3air/menu/MainMenu.h"
+ #include "oxygen/platform/PlatformFunctions.h"
++#include "oxygen/file/ZipFileProvider.h"
+ #include <SDL_syswm.h>
+ #include <charconv>
+ #include "oxygen/network/netplay/NetplayManager.h"
+@@ -90,6 +91,126 @@ static void showManualCoopDialog(UIViewController* controller)
+ 
+ #include "RetroLobbyIOS.h"
+ 
++namespace
++{
++	ModImportResult sModImportResult = ModImportResult::CANCELLED;
++	__weak UIViewController* sModImportPresenter;
++
++	ModImportResult importModZip(NSURL* source)
++	{
++		NSString* name = source.lastPathComponent.stringByDeletingPathExtension;
++		if (!source.isFileURL || ![source.pathExtension.lowercaseString isEqualToString:@"zip"] ||
++			!name.length || [name hasPrefix:@"."] || [name hasPrefix:@"#"])
++			return ModImportResult::INVALID;
++
++		NSFileManager* files = NSFileManager.defaultManager;
++		NSURL* documents = [files URLForDirectory:NSDocumentDirectory inDomain:NSUserDomainMask
++			appropriateForURL:nil create:YES error:nil];
++		if (!documents)
++			return ModImportResult::FAILED;
++		NSURL* mods = [documents URLByAppendingPathComponent:@"mods" isDirectory:YES];
++		if (![files createDirectoryAtURL:mods withIntermediateDirectories:YES attributes:nil error:nil])
++			return ModImportResult::FAILED;
++
++		NSDictionary* values = [source resourceValuesForKeys:@[NSURLIsRegularFileKey, NSURLFileSizeKey] error:nil];
++		NSNumber* size = values[NSURLFileSizeKey];
++		if (![values[NSURLIsRegularFileKey] boolValue] || !size || size.unsignedLongLongValue > 256000000)
++			return ModImportResult::INVALID;
++		NSURL* destination = [mods URLByAppendingPathComponent:[name stringByAppendingPathExtension:@"zip"]];
++		if ([files fileExistsAtPath:destination.path])
++			return ModImportResult::EXISTS;
++
++		// Work outside the scanned mods directory until the archive is checked.
++		NSURL* temporary = [documents URLByAppendingPathComponent:[NSUUID UUID].UUIDString];
++		if (![files copyItemAtURL:source toURL:temporary error:nil])
++		{
++			[files removeItemAtURL:temporary error:nil];
++			return ModImportResult::FAILED;
++		}
++
++		bool hasManifest = false;
++		{
++			ZipFileProvider archive(String(temporary.path.UTF8String).toStdWString());
++			std::vector<rmx::FileIO::FileEntry> entries;
++			if (archive.isLoaded() && archive.listFilesByMask(L"mod.json", true, entries))
++			{
++				for (const auto& entry : entries)
++				{
++					if (entry.mFilename == L"mod.json" && entry.mSize > 0 && entry.mSize <= 1024 * 1024 &&
++						(entry.mPath.empty() || (entry.mPath.front() != L'#' && entry.mPath.find(L"/#") == std::wstring::npos)))
++					{
++						std::vector<uint8> contents;
++						if (archive.readFile(entry.mPath + entry.mFilename, contents))
++						{
++							NSData* json = [NSData dataWithBytes:contents.data() length:contents.size()];
++							id manifest = [NSJSONSerialization JSONObjectWithData:json options:0 error:nil];
++							if ([manifest isKindOfClass:NSDictionary.class])
++							{
++								hasManifest = true;
++								break;
++							}
++						}
++					}
++				}
++			}
++		}
++		if (!hasManifest)
++		{
++			[files removeItemAtURL:temporary error:nil];
++			return ModImportResult::INVALID;
++		}
++		NSError* error = nil;
++		if ([files moveItemAtURL:temporary toURL:destination error:&error])
++			return ModImportResult::INSTALLED;
++		[files removeItemAtURL:temporary error:nil];
++		return [error.domain isEqualToString:NSCocoaErrorDomain] && error.code == NSFileWriteFileExistsError
++			? ModImportResult::EXISTS : ModImportResult::FAILED;
++	}
++}
++
++@interface S3ModZipPickerDelegate : NSObject <UIDocumentPickerDelegate>
++@end
++
++@implementation S3ModZipPickerDelegate
++- (void)documentPicker:(UIDocumentPickerViewController*)controller didPickDocumentsAtURLs:(NSArray<NSURL*>*)urls
++{
++	sModImportResult = urls.firstObject ? importModZip(urls.firstObject) : ModImportResult::CANCELLED;
++}
++- (void)documentPickerWasCancelled:(UIDocumentPickerViewController*)controller
++{
++	sModImportResult = ModImportResult::CANCELLED;
++}
++@end
++
++bool beginModZipImport(SDL_Window& window)
++{
++	SDL_SysWMinfo info{};
++	SDL_VERSION(&info.version);
++	if (SDL_GetWindowWMInfo(&window, &info) != SDL_TRUE || info.subsystem != SDL_SYSWM_UIKIT)
++		return false;
++	UIViewController* presenter = info.info.uikit.window.rootViewController;
++	if (!presenter || presenter.presentedViewController)
++		return false;
++
++	static S3ModZipPickerDelegate* delegate = [S3ModZipPickerDelegate new];
++	UIDocumentPickerViewController* picker = [[UIDocumentPickerViewController alloc]
++		initWithDocumentTypes:@[@"public.zip-archive"] inMode:UIDocumentPickerModeImport];
++	picker.delegate = delegate;
++	picker.modalPresentationStyle = UIModalPresentationFullScreen;
++	sModImportPresenter = presenter;
++	sModImportResult = ModImportResult::PENDING;
++	[presenter presentViewController:picker animated:YES completion:nil];
++	return true;
++}
++
++ModImportResult pollModZipImport()
++{
++	if (sModImportPresenter.presentedViewController)
++		return ModImportResult::PENDING;
++	// Treat dismissal without a delegate callback as cancellation.
++	return sModImportResult == ModImportResult::PENDING ? ModImportResult::CANCELLED : sModImportResult;
++}
++
+ bool openOnlineLobby(SDL_Window& window, bool competition)
+ {
+ 	SDL_SysWMinfo info{};
+diff --git a/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.cpp b/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.cpp
+index dc618b1..90da01a 100644
+--- a/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.cpp
+@@ -149,6 +149,23 @@ void MainMenu::update(float timeElapsed)
+ 	{
+ #ifdef PLATFORM_IOS
+ 		NetplayManager& netplay = NetplayManager::instance();
++		if (mModImportOpen)
++		{
++			const auto result = pollModZipImport();
++			if (result == ModImportResult::PENDING)
++				return;
++			mModImportOpen = false;
++			if (result == ModImportResult::INSTALLED)
++				openMods();
++			else if (result != ModImportResult::CANCELLED)
++			{
++				const char* message = result == ModImportResult::EXISTS ? "A mod with that ZIP name is already installed." :
++					result == ModImportResult::INVALID ? "Choose a Sonic 3 A.I.R. mod ZIP containing mod.json (up to 256 MB)." :
++					"Could not copy the mod. Check available space and try again.";
++				SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Mod Manager", message, &EngineMain::instance().getSDLWindow());
++			}
++			return;
++		}
+ 		if (mOnlineDialogOpen)
+ 		{
+ 			const auto choice = takeOnlineCoopChoice();
+@@ -250,8 +267,35 @@ void MainMenu::update(float timeElapsed)
+ 						break;
+ 
+ 					case mainmenu::MODS:
++#ifdef PLATFORM_IOS
++					{
++						enum { CANCEL, MANAGE, IMPORT };
++						SDL_Window* window = &EngineMain::instance().getSDLWindow();
++						const SDL_MessageBoxButtonData buttons[] = {
++							{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, CANCEL, "Cancel" },
++							{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, MANAGE, "Manage Installed Mods" },
++							{ 0, IMPORT, "Import Mod ZIP" }
++						};
++						const SDL_MessageBoxData menu = {
++							SDL_MESSAGEBOX_INFORMATION, window, "Mod Manager",
++							"Import a Sonic 3 A.I.R. mod from Files, or manage your installed mods.",
++							SDL_arraysize(buttons), buttons, nullptr
++						};
++						int selected = CANCEL;
++						if (SDL_ShowMessageBox(&menu, &selected) < 0 || selected == MANAGE)
++							openMods();
++						else if (selected == IMPORT)
++						{
++							mModImportOpen = beginModZipImport(*window);
++							if (!mModImportOpen)
++								SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Mod Manager", "Could not open Files.", window);
++						}
++						break;
++					}
++#else
+ 						openMods();
+ 						break;
++#endif
+ 
+ #ifdef PLATFORM_IOS
+ 					case mainmenu::ONLINE_COOP:
+diff --git a/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.h b/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.h
+index a44eea2..41c7ee9 100644
+--- a/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.h
++++ b/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.h
+@@ -15,6 +15,10 @@ class MenuBackground;
+ #ifdef PLATFORM_IOS
+ #include <optional>
+ 
++enum class ModImportResult { PENDING, CANCELLED, INSTALLED, INVALID, EXISTS, FAILED };
++bool beginModZipImport(SDL_Window& window);
++ModImportResult pollModZipImport();
++
+ struct OnlineCoopChoice
+ {
+ 	enum class Action { CANCEL, HOST, JOIN, QUICK_MATCH, RETRO_HOST, RETRO_JOIN };
+@@ -76,6 +80,7 @@ private:
+ 	GameMenuEntries mMenuEntries;
+ 
+ #ifdef PLATFORM_IOS
++	bool mModImportOpen = false;
+ 	bool mOnlineDialogOpen = false;
+ 	bool mOnlineCompetition = false;
+ #endif
