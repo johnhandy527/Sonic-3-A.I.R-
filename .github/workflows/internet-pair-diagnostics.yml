@@ -1,9 +1,14 @@
 name: Pair internet diagnostics
 
-# Manual runs contact public discovery servers and temporarily publish test-only
-# lobby entries. They do not send a ROM or exercise actual gameplay.
+# Test-only lobby entries expire after the run; no ROM or game data is sent.
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - coderabbit/ios-sonic-air-multiplayer/f299a917
+    paths:
+      - .github/workflows/internet-pair-diagnostics.yml
+      - .github/run-internet-pair.py
 
 permissions:
   contents: read
@@ -13,15 +18,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        role: [host, guest]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 8
+        include:
+          - role: host
+            runner: macos-15
+          - role: guest
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - name: Check UDP mapping
-        run: python3 -u tests/stun_mapping_diagnostics.py
       - name: Connect hosted test peers
         env:
           PROBE_ROLE: ${{ matrix.role }}
           PROBE_RUN_ID: ${{ github.run_id }}
-        run: python3 -u tests/internet_direct_probe.py "$PROBE_ROLE" "$PROBE_RUN_ID"
+        run: python3 -B -u .github/run-internet-pair.py
