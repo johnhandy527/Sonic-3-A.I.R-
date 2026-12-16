@@ -8,7 +8,13 @@ To submit a run, finish Time Attack using default rules, with mods and developer
 
 ## Set up a shared board
 
-The IPA has no default server. Run the included service on a host with Python 3.10 or newer:
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:8b1c8bd3daa2609dd2ca96e6187a5b914f724433febb2dd72e92427eab17f0ee -->
+
+The IPA has no default server. Use the [Wasmer Edge deployment](wasmer/README.md) or run the included service on a host with Python 3.10 or newer:
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ```sh
 python3 leaderboard/server.py --database /path/to/persistent/time-attack.sqlite3

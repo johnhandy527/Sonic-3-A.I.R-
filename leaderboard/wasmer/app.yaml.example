@@ -1,0 +1,12 @@
+kind: wasmer.io/App.v0
+name: YOUR-LEADERBOARD-APP
+owner: YOUR-WASMER-NAMESPACE
+package: .
+capabilities:
+  database:
+    engine: postgres
+locality:
+  regions:
+    - fr-roub1
+scaling:
+  mode: single_concurrency
