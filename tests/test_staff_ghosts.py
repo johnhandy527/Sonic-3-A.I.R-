@@ -7,7 +7,7 @@ import unittest
 
 class StaffGhostTests(unittest.TestCase):
     def test_angel_island_tails_recording(self):
-        self.check_recording("zone01_aiz1_tails.s3rec", 0x20, 13502)
+        self.check_recording("zone01_aiz1_tails.s3rec", 0x20, 6265)
 
     def test_angel_island_knuckles_recording(self):
         self.check_recording("zone01_aiz1_knuckles.s3rec", 0x30, 5483)

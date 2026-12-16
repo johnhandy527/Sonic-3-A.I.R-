@@ -173,7 +173,13 @@ With **Time Attack Ghosts** enabled in Options, one ghost slot is used for the r
 
 <!-- coderabbit-ai-generated-section:v1:7172bd0c9a9fbfb61c4f385ae265f60dc9842d02339bf4fade25a5f48f0e2877 -->
 
-This build includes two prerecorded red Staff Ghosts for Angel Island Act 1: Tails (3:45.03) and Knuckles (1:31.39). Other acts and characters can use recordings you save or import. To bundle more authorized recordings, add the named `.s3rec` files to `staff-ghosts/` before building. A compatible file in the app's Files folder takes precedence.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:27600f18e723a652530a5f363247fa9778efca8f469b8dd582cf97498dabde5c -->
+
+This build includes two prerecorded red Staff Ghosts for Angel Island Act 1: Tails (1:44.42) and Knuckles (1:31.39). Other acts and characters can use recordings you save or import. To bundle more authorized recordings, add the named `.s3rec` files to `staff-ghosts/` before building. A compatible file in the app's Files folder takes precedence.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
