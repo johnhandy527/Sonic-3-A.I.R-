@@ -96,6 +96,19 @@ test("concurrent updates use conditional writes and keep one best per runner", a
   assert.ok(store.versions >= 2);
 });
 
+test("retries repeated write conflicts without losing a submission", async () => {
+  const store = new MemoryStore();
+  const save = store.setJSON.bind(store);
+  let conflicts = 0;
+  store.setJSON = async (...args) => ++conflicts <= 12 ? { modified: false } : save(...args);
+  const handle = createHandler(() => store);
+  const result = await call(handle, "POST", path, fixture(100));
+  assert.equal(result.status, 200);
+  assert.deepEqual(await result.json(), { listed: true });
+  assert.equal((await (await call(handle, "GET", path)).json()).runs.length, 1);
+  assert.equal(conflicts, 13);
+});
+
 test("keeps at most 25 fastest entries and checks storage integrity", async () => {
   const store = new MemoryStore();
   const handle = createHandler(() => store);

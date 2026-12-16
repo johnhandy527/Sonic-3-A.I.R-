@@ -82,7 +82,9 @@ async function snapshot(store, key) {
 }
 
 async function submit(store, board, runner, id, bytes, frames) {
-  for (let attempt = 0; attempt < 12; attempt++) {
+  // Leave time for a response before the game's 15-second request timeout.
+  const deadline = Date.now() + 12000;
+  for (let attempt = 0; attempt < 32 && Date.now() < deadline; attempt++) {
     const { value, etag } = await snapshot(store, board.key);
     if (value.runs.some((run) => run.id === id)) {
       return value.runs.some((run) => run.id === id && run.runner === runner);
@@ -97,6 +99,9 @@ async function submit(store, board, runner, id, bytes, frames) {
     if (!listed && !existing) return false;
     const result = await store.setJSON(board.key, { version: 1, runs }, etag ? { onlyIfMatch: etag } : { onlyIfNew: true });
     if (result.modified) return listed;
+    // Spread out writers that read the same version rather than repeatedly colliding.
+    const delay = Math.random() * Math.min(100, 5 * (attempt + 1));
+    await new Promise((resolve) => setTimeout(resolve, delay));
   }
   throw new Error("Leaderboard contention");
 }

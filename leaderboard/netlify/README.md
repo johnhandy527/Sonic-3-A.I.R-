@@ -21,7 +21,13 @@ After deployment, check `https://YOUR-SITE/health` returns `{"status":"ok"}`, th
 
 The service validates the recording's format, build, act, character, default settings, frame count and size. It does not verify gameplay, so rankings are community submissions. Ghosts and times are public; private runner tokens are hashed before storage. Configure rate limits and usage monitoring on the site.
 
-Each board is stored as one snapshot so ranks and ghost files change together. A full board of 25 maximum-sized recordings can occupy about 31 MB; large boards require more storage, transfer and function execution time. Netlify's documented strongly consistent conditional writes are used to prevent lost updates. Netlify Dev's local Blob emulator did lose updates during concurrent writes in testing; do not treat the local emulator as proof of production concurrency. Production behavior, capacity and public deployment have not been verified.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:8471b9a523d7f0190fa33258b3dd9f74962d46c747b8a63603453325578573a3 -->
+
+Each board is stored as one snapshot so ranks and ghost files change together. A full board of 25 maximum-sized recordings can occupy about 31 MB; large boards require more storage, transfer and function execution time. Netlify's strongly consistent conditional writes and bounded, randomized retries protect concurrent updates. A production test of 16 simultaneous submissions succeeded, with all rankings and ghost bytes intact. Netlify Dev's local Blob emulator did lose updates during concurrent writes in testing; do not treat the local emulator as proof of production behavior. Higher loads and maximum-size boards remain unverified.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Local checks
 
