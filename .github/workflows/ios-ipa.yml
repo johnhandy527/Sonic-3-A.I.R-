@@ -9,6 +9,7 @@ on:
       - 'tests/**'
       - 'patches/**'
       - 'matchmaking/**'
+      - 'leaderboard/**'
       - 'staff-ghosts/**'
 
 permissions:
@@ -21,6 +22,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - run: python3 -m unittest -v matchmaking.test_matchmaker matchmaking.test_gameye_entrypoint
       - run: python3 tests/test_staff_ghosts.py
+      - run: python3 -m unittest discover -s tests -p test_timeattack_leaderboard.py
 
   ipa:
     needs: matchmaking-tests
@@ -31,6 +33,7 @@ jobs:
       - name: Prepare pinned source and game data
         env:
           SONIC_MATCHMAKER: ${{ vars.SONIC_MATCHMAKER }}
+          SONIC_TIMEATTACK_LEADERBOARD: ${{ vars.SONIC_TIMEATTACK_LEADERBOARD }}
         run: |
           scripts/prepare-source.sh
           python3 scripts/prepare-ios-data.py .build/sonic3air
@@ -38,6 +41,9 @@ jobs:
           scripts/test-ios-controller-axis.sh .build/sonic3air
           if [[ -n "$SONIC_MATCHMAKER" ]]; then
             printf '%s\n' "$SONIC_MATCHMAKER" > .build/sonic3air/Oxygen/sonic3air/build/_xcode/data/matchmaking-host.txt
+          fi
+          if [[ -n "$SONIC_TIMEATTACK_LEADERBOARD" ]]; then
+            printf '%s\n' "$SONIC_TIMEATTACK_LEADERBOARD" > .build/sonic3air/Oxygen/sonic3air/build/_xcode/data/timeattack-leaderboard.txt
           fi
       - name: Archive and package device build
         run: |

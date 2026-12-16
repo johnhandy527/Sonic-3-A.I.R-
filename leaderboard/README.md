@@ -1,0 +1,21 @@
+<!-- coderabbit-ai-generated:v1 -->
+
+# Time Attack online leaderboard
+
+Choose **Time Attack → Online Leaderboard** after selecting the act and character. The board shows up to 25 community times for that selection. Choose a row to download its ghost, then go back and start the same act. The downloaded ghost is cyan and stays on the device until replaced or removed from the leaderboard menu. Enable **Time Attack Ghosts** and leave at least two ghost slots available on acts that also have a Staff Ghost.
+
+To submit a run, finish Time Attack using default rules, with mods and developer mode disabled, and choose **Publish Time + Ghost**. This shares the run's time, inputs, and ghost positions. A random token saved on the device identifies its best run on each board. A public runner code derived from that token appears next to the time. The server does not verify gameplay, so the board is for community comparisons. Local records and Staff Ghosts are separate.
+
+## Set up a shared board
+
+The IPA has no default server. Run the included service on a host with Python 3.10 or newer:
+
+```sh
+python3 leaderboard/server.py --database /path/to/persistent/time-attack.sqlite3
+```
+
+The service listens on localhost:28842. Put it behind an HTTPS reverse proxy with request buffering, a 1 MiB request body limit, rate limits, and timeouts. Forward the `/v1/boards/` routes and the `/health` health check. Keep the SQLite file on persistent storage. One service process owns the database; the pinned build keeps at most 25 ghost files per board. The app does not send your ROM.
+
+Put the same HTTPS base URL in a plain text file named `timeattack-leaderboard.txt` in each player's Sonic 3 AIR folder in Files. Alternatively, set the `SONIC_TIMEATTACK_LEADERBOARD` repository variable before running the iOS build to bundle the URL. The app reads the file when it opens or refreshes the board. No account or address entry is required during play.
+
+Run the service checks with `python3 -m unittest discover -s tests -p test_timeattack_leaderboard.py`.

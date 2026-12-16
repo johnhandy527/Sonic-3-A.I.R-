@@ -1,0 +1,857 @@
+diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/TimeAttackLeaderboardIOS.h b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/TimeAttackLeaderboardIOS.h
+new file mode 100644
+index 0000000..70346d3
+--- /dev/null
++++ b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/TimeAttackLeaderboardIOS.h
+@@ -0,0 +1,82 @@
++/* Part of Sonic 3 A.I.R., distributed under the GNU GPLv3. */
++#pragma once
++
++#include "sonic3air/data/TimeAttackLeaderboard.h"
++
++@interface S3LeaderboardRequest : NSObject <NSURLSessionDataDelegate>
++{
++@public
++	std::shared_ptr<std::promise<TimeAttackLeaderboard::Response>> mResult;
++	TimeAttackLeaderboard::Response mResponse;
++	size_t mLimit;
++}
++@end
++
++@implementation S3LeaderboardRequest
++- (void)URLSession:(NSURLSession*)session dataTask:(NSURLSessionDataTask*)task
++	didReceiveResponse:(NSURLResponse*)response completionHandler:(void (^)(NSURLSessionResponseDisposition))completion
++{
++	if (![response isKindOfClass:[NSHTTPURLResponse class]] ||
++		(response.expectedContentLength >= 0 && (uint64)response.expectedContentLength > mLimit))
++	{
++		completion(NSURLSessionResponseCancel);
++		return;
++	}
++	mResponse.mStatus = (int)((NSHTTPURLResponse*)response).statusCode;
++	completion(NSURLSessionResponseAllow);
++}
++- (void)URLSession:(NSURLSession*)session dataTask:(NSURLSessionDataTask*)task didReceiveData:(NSData*)data
++{
++	if (data.length > mLimit - mResponse.mBody.size())
++	{
++		[task cancel];
++		return;
++	}
++	const auto* begin = static_cast<const uint8*>(data.bytes);
++	if (data.length != 0)
++		mResponse.mBody.insert(mResponse.mBody.end(), begin, begin + data.length);
++}
++- (void)URLSession:(NSURLSession*)session task:(NSURLSessionTask*)task
++	willPerformHTTPRedirection:(NSHTTPURLResponse*)response newRequest:(NSURLRequest*)request
++	completionHandler:(void (^)(NSURLRequest*))completion
++{
++	completion(nil);
++}
++- (void)URLSession:(NSURLSession*)session task:(NSURLSessionTask*)task didCompleteWithError:(NSError*)error
++{
++	if (error)
++		mResponse = {};
++	mResult->set_value(std::move(mResponse));
++	[session finishTasksAndInvalidate];
++}
++@end
++
++void TimeAttackLeaderboard::startIOSRequest(std::string url, std::string token, std::vector<uint8> body,
++											 size_t limit, std::shared_ptr<std::promise<Response>> result)
++{
++	NSURL* address = [NSURL URLWithString:[NSString stringWithUTF8String:url.c_str()]];
++	if (![address.scheme isEqualToString:@"https"] || !address.host.length)
++	{
++		result->set_value({});
++		return;
++	}
++	NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:address];
++	if (!body.empty())
++	{
++		request.HTTPMethod = @"POST";
++		request.HTTPBody = [NSData dataWithBytes:body.data() length:body.size()];
++		[request setValue:@"application/octet-stream" forHTTPHeaderField:@"Content-Type"];
++		[request setValue:[NSString stringWithUTF8String:token.c_str()] forHTTPHeaderField:@"X-Runner-Token"];
++	}
++	S3LeaderboardRequest* delegate = [S3LeaderboardRequest new];
++	delegate->mResult = std::move(result);
++	delegate->mLimit = limit;
++	NSURLSessionConfiguration* config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
++	config.timeoutIntervalForRequest = 15;
++	config.timeoutIntervalForResource = 15;
++	NSURLSession* session = [NSURLSession sessionWithConfiguration:config delegate:delegate delegateQueue:nil];
++	[[session dataTaskWithRequest:request] resume];
++#if !__has_feature(objc_arc)
++	[delegate release];
++#endif
++}
+diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm
+index 345f79a..0a5a8e4 100644
+--- a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm
++++ b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/main.mm
+@@ -91,6 +91,7 @@ static void showManualCoopDialog(UIViewController* controller)
+ }
+ 
+ #include "RetroLobbyIOS.h"
++#include "TimeAttackLeaderboardIOS.h"
+ 
+ namespace
+ {
+diff --git a/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp b/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp
+index 2dec301..65c8d39 100644
+--- a/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp
+@@ -12,6 +12,7 @@
+ #include "sonic3air/data/TimeAttackData.h"
+ #include "sonic3air/helper/GameUtils.h"
+ #include "sonic3air/ConfigurationImpl.h"
++#include "oxygen/engine/modding/ModManager.h"
+ 
+ #include "oxygen/application/input/ControlsIn.h"
+ #include "oxygen/helper/JsonHelper.h"
+@@ -78,6 +79,90 @@ namespace
+ }
+ 
+ 
++namespace
++{
++	constexpr size_t MAX_LEADERBOARD_GHOST_BYTES = 23 + 65536 * 14;
++
++	std::wstring leaderboardGhostPath(uint16 zoneAndAct, uint8 category)
++	{
++		const std::wstring directory = TimeAttackData::getSavePath(zoneAndAct, category);
++		return directory.empty() ? std::wstring() : directory + L"/online-ghost.s3rec";
++	}
++}
++
++bool PlayerRecorder::exportLeaderboardRun(uint16& zoneAndAct, uint8& category, std::vector<uint8>& bytes)
++{
++	if (isWatchingReplay() || mRecordingActive || mCurrentRecording.mTime == 0 ||
++		mCurrentRecording.mTime != mCurrentRecording.mFrames.size() || !mCurrentRecording.mSettings.empty() ||
++		!ModManager::instance().getActiveMods().empty() || EngineMain::getDelegate().useDeveloperFeatures())
++		return false;
++	zoneAndAct = mCurrentRecording.mZoneAndAct;
++	category = mCurrentRecording.mCategory;
++	VectorBinarySerializer serializer(false, bytes);
++	return serializeRecording(serializer, mCurrentRecording) && bytes.size() <= MAX_LEADERBOARD_GHOST_BYTES;
++}
++
++std::optional<PlayerRecorder::Recording> PlayerRecorder::decodeLeaderboardGhost(uint16 zoneAndAct, uint8 category, std::vector<uint8>& bytes)
++{
++	if (bytes.size() < 23 || bytes.size() > MAX_LEADERBOARD_GHOST_BYTES)
++		return std::nullopt;
++	Recording recording;
++	VectorBinarySerializer serializer(true, bytes);
++	if (!serializeRecording(serializer, recording) || serializer.getRemaining() != 0 ||
++		recording.mFormatVersion != CURRENT_FORMAT_VERSION ||
++		recording.mGameVersion != EngineMain::getDelegate().getAppMetaData().mBuildVersionNumber ||
++		recording.mZoneAndAct != zoneAndAct || recording.mCategory != category ||
++		recording.mFrames.empty() || !recording.mSettings.empty() ||
++		!std::all_of(recording.mFrames.begin(), recording.mFrames.end(), [](const Frame& frame) {
++			return frame.mPosition.x >= 0 && frame.mPosition.x <= 0xffff &&
++				frame.mPosition.y >= 0 && frame.mPosition.y <= 0xffff && (frame.mFlags & ~0x3f) == 0;
++		}))
++		return std::nullopt;
++	recording.mIsLeaderboardGhost = true;
++	return recording;
++}
++
++std::optional<PlayerRecorder::Recording> PlayerRecorder::loadLeaderboardGhost(uint16 zoneAndAct, uint8 category)
++{
++	const auto path = leaderboardGhostPath(zoneAndAct, category);
++	if (path.empty()) return std::nullopt;
++	std::unique_ptr<InputStream> file(FTX::FileSystem->createInputStream(path));
++	if (!file || file->getSize() == 0 || file->getSize() > MAX_LEADERBOARD_GHOST_BYTES)
++		return std::nullopt;
++	std::vector<uint8> bytes(file->getSize());
++	if (file->read(bytes.data(), bytes.size()) != bytes.size())
++		return std::nullopt;
++	return decodeLeaderboardGhost(zoneAndAct, category, bytes);
++}
++
++std::optional<uint32> PlayerRecorder::getLeaderboardGhostTime(uint16 zoneAndAct, uint8 category)
++{
++	const auto ghost = loadLeaderboardGhost(zoneAndAct, category);
++	return ghost ? std::optional<uint32>(ghost->mTime) : std::nullopt;
++}
++
++bool PlayerRecorder::clearLeaderboardGhost(uint16 zoneAndAct, uint8 category)
++{
++	const auto path = leaderboardGhostPath(zoneAndAct, category);
++	return !path.empty() && (!FTX::FileSystem->exists(path) || FTX::FileSystem->removeFile(path));
++}
++
++bool PlayerRecorder::saveLeaderboardGhost(uint16 zoneAndAct, uint8 category, uint32 frames, std::vector<uint8> bytes)
++{
++	const auto ghost = decodeLeaderboardGhost(zoneAndAct, category, bytes);
++	if (!ghost || ghost->mTime != frames)
++		return false;
++	const auto directory = TimeAttackData::getSavePath(zoneAndAct, category);
++	const auto path = leaderboardGhostPath(zoneAndAct, category);
++	if (path.empty() || (!FTX::FileSystem->isDirectory(directory) && !FTX::FileSystem->createDirectory(directory)))
++		return false;
++	const auto temporary = path + L".tmp";
++	if (FTX::FileSystem->saveFile(temporary, bytes) && FTX::FileSystem->renameFile(temporary, path))
++		return true;
++	FTX::FileSystem->removeFile(temporary);
++	return false;
++}
++
+ std::optional<PlayerRecorder::Recording> PlayerRecorder::loadStaffGhost(uint16 zoneAndAct, uint8 category)
+ {
+ 	std::wstring basename;
+@@ -181,6 +266,7 @@ void PlayerRecorder::reset()
+ 	mCurrentRecording.mFrames.clear();
+ 	mCurrentPlaybacks.clear();
+ 	mStaffGhost.reset();
++	mLeaderboardGhost.reset();
+ 	stopWatchReplay();
+ }
+ 
+@@ -266,6 +352,7 @@ bool PlayerRecorder::startWatchReplay(uint16 zoneAndAct, uint8 category, const s
+ 	mRecordingActive = false;
+ 	mCurrentPlaybacks.clear();
+ 	mStaffGhost.reset();
++	mLeaderboardGhost.reset();
+ 	mState = State::WAITING;
+ 	return true;
+ }
+@@ -310,6 +397,15 @@ void PlayerRecorder::initForDirectory(const std::wstring& directory, const std::
+ 	initRecording(filename, zoneAndAct, category);
+ 	if (mMaxGhosts > 0)
+ 		mStaffGhost = loadStaffGhost(zoneAndAct, category);
++	if (mMaxGhosts > (mStaffGhost ? 1 : 0))
++	{
++		mLeaderboardGhost = loadLeaderboardGhost(zoneAndAct, category);
++		if (mLeaderboardGhost)
++		{
++			mLeaderboardGhost->mIndex = mStaffGhost ? 1 : 0;
++			RMX_LOG_INFO("Loaded downloaded Time Attack ghost");
++		}
++	}
+ 
+ 	// Load entries from the time attack table
+ 	{
+@@ -360,9 +456,9 @@ void PlayerRecorder::initPlayback(const std::wstring& filename)
+ 		{
+ 			Recording& recording = vectorAdd(mCurrentPlaybacks);
+ 			recording.mFilename = filename;
+-			const size_t staffSlots = mStaffGhost ? 1 : 0;
+-			recording.mVisible = ((int)(mCurrentPlaybacks.size() + staffSlots) <= mMaxGhosts);
+-			recording.mIndex = mCurrentPlaybacks.size() - 1 + staffSlots;
++			const size_t reservedSlots = (mStaffGhost ? 1 : 0) + (mLeaderboardGhost ? 1 : 0);
++			recording.mVisible = ((int)(mCurrentPlaybacks.size() + reservedSlots) <= mMaxGhosts);
++			recording.mIndex = mCurrentPlaybacks.size() - 1 + reservedSlots;
+ 
+ 			bool success = false;
+ 			VectorBinarySerializer serializer(true, buffer);
+@@ -423,6 +519,8 @@ void PlayerRecorder::onPostUpdateFrame()
+ 		// Playback
+ 		if (mStaffGhost)
+ 			updatePlayback(*mStaffGhost, frameNumber);
++		if (mLeaderboardGhost)
++			updatePlayback(*mLeaderboardGhost, frameNumber);
+ 		for (const Recording& recording : mCurrentPlaybacks)
+ 		{
+ 			updatePlayback(recording, frameNumber);
+@@ -591,7 +689,7 @@ void PlayerRecorder::updatePlayback(const Recording& recording, uint16 frameNumb
+ 	const uint8 character = (recording.mCategory >> 4) - 1;
+ 	const Vec2i velocity = (frameNumber > 0) ? (frame.mPosition - recording.mFrames[frameNumber-1].mPosition) : Vec2i(0, 1);
+ 	// Add red as well as tinting so blue pixels on Sonic's sprite still show red.
+-	const Color tint = recording.mIsStaffGhost ? Color(0.45f, 0.10f, 0.10f, 0.75f) : Color(1.5f, 1.5f, 1.5f, 0.65f);
++	const Color tint = recording.mIsStaffGhost ? Color(0.45f, 0.10f, 0.10f, 0.75f) : (recording.mIsLeaderboardGhost ? Color(0.25f, 0.95f, 1.0f, 0.75f) : Color(1.5f, 1.5f, 1.5f, 0.65f));
+ 	const Color added = recording.mIsStaffGhost ? Color(0.55f, 0.015f, 0.015f, 0.0f) : Color::TRANSPARENT;
+ 	s3air::drawPlayerSprite(emulatorInterface, character, Vec2i(px, py), velocity, frame.mSprite, frame.mFlags & 0x43, frame.mRotation, tint, &frameNumber, tint, 0x99990000 + recording.mIndex * 0x10, added);
+ }
+diff --git a/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.h b/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.h
+index 49af608..b01833b 100644
+--- a/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.h
++++ b/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.h
+@@ -45,6 +45,10 @@ public:
+ 	void onPostUpdateFrame();
+ 	bool onTimeAttackFinish(int& hundreds, std::vector<int>& otherTimes);
+ 
++	bool exportLeaderboardRun(uint16& zoneAndAct, uint8& category, std::vector<uint8>& bytes);
++	static bool saveLeaderboardGhost(uint16 zoneAndAct, uint8 category, uint32 frames, std::vector<uint8> bytes);
++	static bool clearLeaderboardGhost(uint16 zoneAndAct, uint8 category);
++	static std::optional<uint32> getLeaderboardGhostTime(uint16 zoneAndAct, uint8 category);
+ 	int getStaffGhostHundreds() const;
+ 	bool saveCurrentRunAsStaffGhost();
+ 	inline void setMaxGhosts(int maxGhosts)  { mMaxGhosts = maxGhosts; }
+@@ -80,6 +84,7 @@ private:
+ 		uint32 mTime = 0;
+ 		bool   mVisible = true;
+ 		bool   mIsStaffGhost = false;
++		bool   mIsLeaderboardGhost = false;
+ 		size_t mIndex = 0;			// Only valid during playback
+ 		std::vector<Frame> mFrames;
+ 	};
+@@ -89,6 +94,8 @@ private:
+ 	void updatePlayback(const Recording& recording, uint16 frameNumber);
+ 
+ 	static bool serializeRecording(VectorBinarySerializer& serializer, Recording& recording);
++	static std::optional<Recording> decodeLeaderboardGhost(uint16 zoneAndAct, uint8 category, std::vector<uint8>& bytes);
++	static std::optional<Recording> loadLeaderboardGhost(uint16 zoneAndAct, uint8 category);
+ 	static std::optional<Recording> loadStaffGhost(uint16 zoneAndAct, uint8 category);
+ 	static std::optional<Recording> loadWatchReplay(uint16 zoneAndAct, uint8 category, const std::wstring& filename, bool requireCompatible = true);
+ 
+@@ -110,6 +117,7 @@ private:
+ 	Recording mCurrentRecording;
+ 	std::vector<Recording> mCurrentPlaybacks;
+ 	std::optional<Recording> mStaffGhost;
++	std::optional<Recording> mLeaderboardGhost;
+ 	std::optional<Recording> mWatchReplay;
+ 	ReplayStatus mReplayStatus = ReplayStatus::NONE;
+ 	uint16 mReplayPreviousInput = 0;
+diff --git a/Oxygen/sonic3air/source/sonic3air/data/TimeAttackLeaderboard.h b/Oxygen/sonic3air/source/sonic3air/data/TimeAttackLeaderboard.h
+new file mode 100644
+index 0000000..ab03e92
+--- /dev/null
++++ b/Oxygen/sonic3air/source/sonic3air/data/TimeAttackLeaderboard.h
+@@ -0,0 +1,162 @@
++/* Part of Sonic 3 A.I.R., distributed under the GNU GPLv3. */
++#pragma once
++
++#include "oxygen/engine/EngineMain.h"
++#include <future>
++#include <random>
++
++#if defined(PLATFORM_LINUX) || defined(PLATFORM_MAC)
++#include <curl/curl.h>
++#endif
++
++namespace TimeAttackLeaderboard
++{
++	constexpr size_t MAX_GHOST = 23 + 65536 * 14;
++	struct Response
++	{
++		int mStatus = 0;
++		std::vector<uint8> mBody;
++	};
++
++#if defined(PLATFORM_IOS)
++	void startIOSRequest(std::string url, std::string token, std::vector<uint8> body, size_t limit,
++						 std::shared_ptr<std::promise<Response>> result);
++#endif
++
++	inline bool isHex(std::string_view value, size_t size)
++	{
++		return value.size() == size && value.find_first_not_of("0123456789abcdef") == std::string_view::npos;
++	}
++
++	inline std::string endpoint()
++	{
++		for (const auto& path : { Configuration::instance().mAppDataPath + L"timeattack-leaderboard.txt",
++								 std::wstring(L"data/timeattack-leaderboard.txt") })
++		{
++			std::unique_ptr<InputStream> file(FTX::FileSystem->createInputStream(path));
++			if (!file || file->getSize() > 512 || file->getSize() == 0)
++				continue;
++			std::string url(file->getSize(), '\0');
++			if (file->read(url.data(), url.size()) != url.size())
++				continue;
++			const auto end = url.find_last_not_of(" \r\n\t/");
++			if (end == std::string::npos)
++				continue;
++			url.resize(end + 1);
++			const auto begin = url.find_first_not_of(" \r\n\t");
++			url.erase(0, begin);
++			if (url.size() > 8 && url.compare(0, 8, "https://") == 0 &&
++				url.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.:/") == std::string::npos &&
++				url[8] != '/')
++				return url;
++#if defined(PLATFORM_LINUX) || defined(PLATFORM_MAC)
++			constexpr std::string_view localhost = "http://127.0.0.1:";
++			if (url.compare(0, localhost.size(), localhost) == 0 && url.size() > localhost.size() &&
++				url.find_first_not_of("0123456789", localhost.size()) == std::string::npos)
++				return url; // Native development fixture only; device builds require HTTPS.
++#endif
++		}
++		return {};
++	}
++
++	inline std::string boardPath(uint16 zoneAndAct, uint8 category)
++	{
++		return "/v1/boards/" + std::to_string(EngineMain::getDelegate().getAppMetaData().mBuildVersionNumber) +
++			"/" + std::to_string(zoneAndAct) + "/" + std::to_string(category);
++	}
++
++	inline std::string runnerToken()
++	{
++		const auto path = Configuration::instance().mAppDataPath + L"timeattack-runner.txt";
++		std::unique_ptr<InputStream> file(FTX::FileSystem->createInputStream(path));
++		std::string token(32, '\0');
++		if (file && file->getSize() == 32 && file->read(token.data(), token.size()) == token.size() && isHex(token, 32))
++			return token;
++		try
++		{
++			std::random_device random;
++			const char digits[] = "0123456789abcdef";
++			for (char& digit : token)
++				digit = digits[std::uniform_int_distribution<int>(0, 15)(random)];
++		}
++		catch (const std::exception&)
++		{
++			return {};
++		}
++		if (!FTX::FileSystem->saveFile(path, (const uint8*)token.data(), token.size()))
++			return {};
++		return token;
++	}
++
++	inline std::future<Response> request(std::string url, size_t limit, std::vector<uint8> body = {}, std::string token = {})
++	{
++		auto result = std::make_shared<std::promise<Response>>();
++		auto future = result->get_future();
++#if defined(PLATFORM_IOS)
++		startIOSRequest(std::move(url), std::move(token), std::move(body), limit, result);
++#elif defined(PLATFORM_LINUX) || defined(PLATFORM_MAC)
++		std::thread([url = std::move(url), token = std::move(token), body = std::move(body), limit, result]() {
++			struct Buffer { size_t limit; Response response; };
++			Buffer buffer{limit, {}};
++			static const bool initialized = curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK;
++			CURL* curl = initialized ? curl_easy_init() : nullptr;
++			if (curl)
++			{
++				curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
++				curl_easy_setopt(curl, CURLOPT_TIMEOUT, 15L);
++				curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
++				curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, +[](char* src, size_t size, size_t count, void* ptr) -> size_t {
++					auto& buffer = *static_cast<Buffer*>(ptr);
++					if (size && count > (buffer.limit - buffer.response.mBody.size()) / size)
++						return 0;
++					const size_t bytes = size * count;
++					buffer.response.mBody.insert(buffer.response.mBody.end(), src, src + bytes);
++					return bytes;
++				});
++				curl_easy_setopt(curl, CURLOPT_WRITEDATA, &buffer);
++				curl_slist* headers = nullptr;
++				if (!body.empty())
++				{
++					headers = curl_slist_append(headers, "Content-Type: application/octet-stream");
++					headers = curl_slist_append(headers, ("X-Runner-Token: " + token).c_str());
++					curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
++					curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, (long)body.size());
++					curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body.data());
++				}
++				long status = 0;
++				if (curl_easy_perform(curl) == CURLE_OK)
++					curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
++				curl_slist_free_all(headers);
++				curl_easy_cleanup(curl);
++				buffer.response.mStatus = (int)status;
++			}
++			result->set_value(std::move(buffer.response));
++		}).detach();
++#else
++		result->set_value({});
++#endif
++		return future;
++	}
++
++	inline Json::Value json(const Response& response)
++	{
++		if (response.mStatus != 200 || response.mBody.empty())
++			return {};
++		const char* begin = reinterpret_cast<const char*>(response.mBody.data());
++		Json::CharReaderBuilder builder;
++		builder["failIfExtra"] = true;
++		builder["stackLimit"] = 20;
++		std::unique_ptr<Json::CharReader> reader(builder.newCharReader());
++		Json::Value root;
++		try
++		{
++			if (reader->parse(begin, begin + response.mBody.size(), &root, nullptr) && root.isObject())
++				return root;
++		}
++		catch (const std::exception&)
++		{
++			// Reject invalid or excessively nested server replies.
++		}
++		return {};
++	}
++}
+diff --git a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.cpp b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.cpp
+index 6aa22f0..3d4dd35 100644
+--- a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.cpp
+@@ -42,7 +42,7 @@ TimeAttackMenu::TimeAttackMenu(MenuBackground& menuBackground) :
+ {
+ 	// Build up menu structure
+ 	{
+-		mMenuEntries.reserve(5);
++		mMenuEntries.reserve(6);
+ 
+ 		mZoneEntry = &mMenuEntries.addEntry();
+ 		mActEntry = &mMenuEntries.addEntry();
+@@ -74,6 +74,7 @@ TimeAttackMenu::TimeAttackMenu(MenuBackground& menuBackground) :
+ 		mCharacterEntry->addOption("Knuckles",			  (uint32)CharacterOption::KNUCKLES);
+ 
+ 		mReplayEntry = &mMenuEntries.addEntry("No replays", 0x20);
++		mMenuEntries.addEntry("Online Leaderboard", 0x30);
+ 		mMenuEntries.addEntry("Back", 0x10);
+ 	}
+ 
+@@ -113,6 +114,8 @@ void TimeAttackMenu::setBaseState(BaseState baseState)
+ void TimeAttackMenu::onFadeIn()
+ {
+ 	mState = State::APPEAR;
++	mLeaderboardOpen = false;
++	mLeaderboardRequest = {};
+ 
+ 	mMenuBackground->showPreview(true);
+ 	mMenuBackground->startTransition(MenuBackground::Target::LIGHT);
+@@ -163,6 +166,11 @@ void TimeAttackMenu::keyboard(const rmx::KeyboardEvent& ev)
+ void TimeAttackMenu::update(float timeElapsed)
+ {
+ 	GameMenuBase::update(timeElapsed);
++	if (mLeaderboardOpen)
++	{
++		updateLeaderboard();
++		return;
++	}
+ 
+ 	// Don't react to input during transitions
+ 	if (mState == State::SHOW)
+@@ -198,6 +206,10 @@ void TimeAttackMenu::update(float timeElapsed)
+ 				{
+ 					backToMainMenu();
+ 				}
++				else if (selectedData == 0x30)
++				{
++					openLeaderboard();
++				}
+ 				else if (selectedData == 0x20)
+ 				{
+ 					const size_t index = mReplayEntry->mSelectedIndex;
+@@ -248,6 +260,8 @@ void TimeAttackMenu::update(float timeElapsed)
+ 
+ 		const auto staffTime = PlayerRecorder::getStaffGhostTime(mBestTimesForZoneAct, mBestTimesForCharacters);
+ 		mStaffGhostTarget = staffTime ? "Staff Ghost: " + TimeAttackData::getTimeString(*staffTime, 1) : "Staff Ghost: none";
++		const auto onlineTime = PlayerRecorder::getLeaderboardGhostTime(mBestTimesForZoneAct, mBestTimesForCharacters);
++		mLeaderboardGhostTarget = onlineTime ? "Online Ghost: " + TimeAttackData::getTimeString(*onlineTime, 1) : "";
+ 
+ 		mBestTimes.clear();
+ 		mReplayFiles.clear();
+@@ -288,8 +302,168 @@ void TimeAttackMenu::update(float timeElapsed)
+ 	}
+ }
+ 
++void TimeAttackMenu::openLeaderboard()
++{
++	mLeaderboardOpen = true;
++	mLeaderboardURL = TimeAttackLeaderboard::endpoint();
++	refreshLeaderboard();
++	playMenuSound(0xaf);
++}
++
++void TimeAttackMenu::rebuildLeaderboardEntries()
++{
++	mLeaderboardEntries.clear();
++	for (size_t i = 0; i < mOnlineRuns.size(); ++i)
++	{
++		const auto& run = mOnlineRuns[i];
++		mLeaderboardEntries.addEntry(std::to_string(i + 1) + ". Runner " + run.mRunner + "   " +
++			TimeAttackData::getTimeString(run.mFrames, 1), (uint32)i);
++	}
++	mLeaderboardEntries.addEntry("Refresh", 100);
++	mLeaderboardEntries.addEntry("Remove Downloaded Ghost", 101);
++	mLeaderboardEntries.addEntry("Back", 102);
++	mLeaderboardEntries.mSelectedEntryIndex = 0;
++}
++
++void TimeAttackMenu::refreshLeaderboard()
++{
++	mOnlineRuns.clear();
++	rebuildLeaderboardEntries();
++	mDownloadingGhost = false;
++	if (mLeaderboardURL.empty())
++	{
++		mLeaderboardStatus = "Leaderboard server not configured.";
++		return;
++	}
++	mLeaderboardStatus = "Loading rankings...";
++	mLeaderboardRequest = TimeAttackLeaderboard::request(mLeaderboardURL +
++		TimeAttackLeaderboard::boardPath((uint16)mActEntry->selected().mValue, (uint8)mCharacterEntry->selected().mValue), 16384);
++}
++
++void TimeAttackMenu::updateLeaderboard()
++{
++	const auto& keys = InputManager::instance().getController(0);
++	const uint16 zone = (uint16)mActEntry->selected().mValue;
++	const uint8 category = (uint8)mCharacterEntry->selected().mValue;
++	if (mLeaderboardRequest.valid() && mLeaderboardRequest.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
++	{
++		auto response = mLeaderboardRequest.get();
++		if (mDownloadingGhost)
++		{
++			if (response.mStatus == 200 && PlayerRecorder::saveLeaderboardGhost(zone, category, mDownloadFrames, std::move(response.mBody)))
++			{
++				mLeaderboardStatus = "Ghost saved. Start this act to race it.";
++				mLeaderboardGhostTarget = "Online Ghost: " + TimeAttackData::getTimeString(mDownloadFrames, 1);
++				playMenuSound(0xaf);
++			}
++			else
++			{
++				mLeaderboardStatus = "Ghost unavailable or incompatible.";
++			}
++		}
++		else
++		{
++			const auto json = TimeAttackLeaderboard::json(response);
++			const auto& runs = json["runs"];
++			bool valid = runs.isArray() && runs.size() <= 25;
++			if (valid)
++			{
++				uint32 previous = 0;
++				for (const auto& row : runs)
++				{
++					if (!row.isObject() || !row["id"].isString() || !row["runner"].isString() || !row["frames"].isUInt())
++					{
++						valid = false;
++						break;
++					}
++					const uint32 frames = row["frames"].asUInt();
++					const auto id = row["id"].asString();
++					const auto runner = row["runner"].asString();
++					if (!TimeAttackLeaderboard::isHex(id, 64) || !TimeAttackLeaderboard::isHex(runner, 8) ||
++						frames < previous || frames == 0 || frames > 65536)
++					{
++						valid = false;
++						break;
++					}
++					mOnlineRuns.push_back({ id, runner, frames });
++					previous = frames;
++				}
++			}
++			if (!valid) mOnlineRuns.clear();
++			mLeaderboardStatus = !valid ? "Could not load rankings." :
++				(mOnlineRuns.empty() ? "No runs posted for this selection." : "Select a run to download its ghost.");
++			rebuildLeaderboardEntries();
++		}
++	}
++
++	if (mLeaderboardEntries.update() != GameMenuEntries::UpdateResult::NONE)
++		playMenuSound(0x5b);
++	const bool confirm = keys.Start.justPressed() || keys.A.justPressed() || keys.X.justPressed();
++	const uint32 choice = mLeaderboardEntries.selected().mData;
++	if (keys.B.justPressed() || (confirm && choice == 102))
++	{
++		mLeaderboardOpen = false;
++		mLeaderboardRequest = {};
++		playMenuSound(0xad);
++		return;
++	}
++	if (!confirm || mLeaderboardRequest.valid())
++		return;
++	if (choice == 100)
++	{
++		mLeaderboardURL = TimeAttackLeaderboard::endpoint();
++		refreshLeaderboard();
++	}
++	else if (choice == 101)
++	{
++		if (PlayerRecorder::clearLeaderboardGhost(zone, category))
++		{
++			mLeaderboardStatus = "Downloaded ghost cleared.";
++			mLeaderboardGhostTarget.clear();
++		}
++		else
++		{
++			mLeaderboardStatus = "Could not remove downloaded ghost.";
++		}
++	}
++	else if (choice < mOnlineRuns.size())
++	{
++		mDownloadingGhost = true;
++		mDownloadFrames = mOnlineRuns[choice].mFrames;
++		mLeaderboardStatus = "Downloading ghost...";
++		mLeaderboardRequest = TimeAttackLeaderboard::request(mLeaderboardURL +
++			TimeAttackLeaderboard::boardPath(zone, category) + "/" + mOnlineRuns[choice].mId, TimeAttackLeaderboard::MAX_GHOST);
++	}
++}
++
++void TimeAttackMenu::renderLeaderboard()
++{
++	Drawer& drawer = EngineMain::instance().getDrawer();
++	drawer.drawRect(mRect, Color(0.04f, 0.09f, 0.18f));
++	const int center = mRect.width / 2;
++	drawer.printText(global::mSonicFontC, Recti(center, 9, 0, 18), "ONLINE LEADERBOARD", 5);
++	const std::string course = mZoneEntry->selected().mText + " - " + mActEntry->selected().mText + " - " + mCharacterEntry->selected().mText;
++	drawer.printText(global::mOxyfontRegular, Recti(center, 34, 0, 12), course, 5);
++	drawer.printText(global::mOxyfontRegular, Recti(center, 51, 0, 12), "Community runs (unverified)", 5);
++	drawer.printText(global::mOxyfontRegular, Recti(center, 68, 0, 12), mLeaderboardStatus, 5);
++	constexpr int ROWS = 7;
++	const int index = mLeaderboardEntries.mSelectedEntryIndex;
++	const int first = std::clamp(index - ROWS / 2, 0, std::max(0, (int)mLeaderboardEntries.size() - ROWS));
++	for (int i = first; i < std::min(first + ROWS, (int)mLeaderboardEntries.size()); ++i)
++	{
++		drawer.printText(global::mOxyfontRegular, Recti(center, 92 + (i - first) * 17, 0, 12),
++						 mLeaderboardEntries[i].mText, 5, i == index ? Color::YELLOW : Color::WHITE);
++	}
++	drawer.performRendering();
++}
++
+ void TimeAttackMenu::render()
+ {
++	if (mLeaderboardOpen)
++	{
++		renderLeaderboard();
++		return;
++	}
+ 	GuiBase::render();
+ 
+ 	Drawer& drawer = EngineMain::instance().getDrawer();
+@@ -306,7 +480,7 @@ void TimeAttackMenu::render()
+ 	drawer.printText(global::mSonicFontC, Recti(anchorX, 4, 0, 18), "TIME ATTACK", 5, Color(1.0f, 1.0f, 1.0f, alpha));
+ 
+ 	// Menu entries
+-	const int positionY[] = { 116, 138, 160, 181, 204 };
++	const int positionY[] = { 116, 138, 160, 181, 197, 213 };
+ 	for (size_t line = 0; line < mMenuEntries.size(); ++line)
+ 	{
+ 		const auto& entry = mMenuEntries[line];
+@@ -349,6 +523,9 @@ void TimeAttackMenu::render()
+ 			drawer.printText(global::mOxyfontRegular, rect, "-' --\" --", 5, Color(0.9f, 0.9f, 0.9f, alpha));
+ 	}
+ 
++	if (!mLeaderboardGhostTarget.empty())
++		drawer.printText(global::mOxyfontRegular, Recti(anchorX - 160, 85, 200, 10), mLeaderboardGhostTarget, 5, Color(0.35f, 0.9f, 1.0f, alpha));
++
+ 	if (!mStaffGhostTarget.empty())
+ 		drawer.printText(global::mOxyfontRegular, Recti(anchorX - 160, 101, 200, 10), mStaffGhostTarget, 5, Color(1.0f, 0.35f, 0.35f, alpha));
+ 
+diff --git a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.h b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.h
+index 7f0231f..da2b714 100644
+--- a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.h
++++ b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.h
+@@ -9,6 +9,7 @@
+ #pragma once
+ 
+ #include "sonic3air/menu/GameMenuBase.h"
++#include "sonic3air/data/TimeAttackLeaderboard.h"
+ 
+ class MenuBackground;
+ 
+@@ -45,7 +46,24 @@ private:
+ 	void startGame();
+ 	void backToMainMenu();
+ 
++	void openLeaderboard();
++	void updateLeaderboard();
++	void renderLeaderboard();
++	void refreshLeaderboard();
++	void rebuildLeaderboardEntries();
++
+ private:
++	struct OnlineRun { std::string mId; std::string mRunner; uint32 mFrames; };
++	bool mLeaderboardOpen = false;
++	bool mDownloadingGhost = false;
++	uint32 mDownloadFrames = 0;
++	std::string mLeaderboardURL;
++	std::string mLeaderboardStatus;
++	std::string mLeaderboardGhostTarget;
++	std::vector<OnlineRun> mOnlineRuns;
++	GameMenuEntries mLeaderboardEntries;
++	std::future<TimeAttackLeaderboard::Response> mLeaderboardRequest;
++
+ 	MenuBackground* mMenuBackground = nullptr;
+ 
+ 	GameMenuEntries mMenuEntries;
+diff --git a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackResultsMenu.cpp b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackResultsMenu.cpp
+index b04be4f..cec30cb 100644
+--- a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackResultsMenu.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackResultsMenu.cpp
+@@ -40,12 +40,14 @@ TimeAttackResultsMenu::~TimeAttackResultsMenu()
+ 
+ void TimeAttackResultsMenu::onFadeIn()
+ {
++	mPublishRequest = {};
+ 	// Build up menu structure
+ 	{
+ 		mMenuEntries.clear();
+-		mMenuEntries.reserve(3);
++		mMenuEntries.reserve(4);
+ 		mMenuEntries.addEntry("Retry", 0);
+ 		mMenuEntries.addEntry("Save Staff Ghost", 2);
++		mMenuEntries.addEntry("Publish Time + Ghost", 3);
+ 		mMenuEntries.addEntry("Exit", 1);
+ 	}
+ 	mMenuEntries.mSelectedEntryIndex = 0;
+@@ -69,6 +71,12 @@ void TimeAttackResultsMenu::keyboard(const rmx::KeyboardEvent& ev)
+ void TimeAttackResultsMenu::update(float timeElapsed)
+ {
+ 	mTime += timeElapsed;
++	if (mPublishRequest.valid() && mPublishRequest.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
++	{
++		const auto reply = TimeAttackLeaderboard::json(mPublishRequest.get());
++		const auto& listed = reply["listed"];
++		mMenuEntries[2].mText = !listed.isBool() ? "Publish Failed - Retry" : (listed.asBool() ? "Published" : "Run Not Listed");
++	}
+ 
+ 	// Update menu entries
+ 	{
+@@ -95,6 +103,33 @@ void TimeAttackResultsMenu::update(float timeElapsed)
+ 					break;
+ 				}
+ 
++				case 3:
++				{
++					if (mPublishRequest.valid())
++						break;
++					const std::string endpoint = TimeAttackLeaderboard::endpoint();
++					uint16 zone = 0;
++					uint8 category = 0;
++					std::vector<uint8> bytes;
++					if (endpoint.empty())
++						mMenuEntries.selected().mText = "No Leaderboard Server";
++					else if (!Game::instance().getPlayerRecorder().exportLeaderboardRun(zone, category, bytes))
++						mMenuEntries.selected().mText = "Requires Default Rules";
++					else
++					{
++						const std::string token = TimeAttackLeaderboard::runnerToken();
++						if (token.empty())
++						{
++							mMenuEntries.selected().mText = "Could Not Save Runner";
++							break;
++						}
++						mMenuEntries.selected().mText = "Publishing...";
++						mPublishRequest = TimeAttackLeaderboard::request(endpoint + TimeAttackLeaderboard::boardPath(zone, category),
++							1024, std::move(bytes), token);
++					}
++					break;
++				}
++
+ 				case 2:
+ 				{
+ 					if (Game::instance().getPlayerRecorder().saveCurrentRunAsStaffGhost())
+@@ -186,7 +221,7 @@ void TimeAttackResultsMenu::render()
+ 			if ((int)line == mMenuEntries.mSelectedEntryIndex)
+ 				color = (std::fmod(FTX::getTime() * 2.0f, 1.0f) < 0.5f) ? Color::YELLOW : Color::WHITE;
+ 
+-			drawer.printText(global::mSonicFontC, Recti(46 + (int)line * 2, 146 + (int)line * 24, 0, 20), entry.mText, 4, color);
++			drawer.printText(global::mSonicFontC, Recti(46 + (int)line * 2, 145 + (int)line * 19, 0, 20), entry.mText, 4, color);
+ 		}
+ 	}
+ 
+diff --git a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackResultsMenu.h b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackResultsMenu.h
+index 7d4d975..69bd3cd 100644
+--- a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackResultsMenu.h
++++ b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackResultsMenu.h
+@@ -9,6 +9,7 @@
+ #pragma once
+ 
+ #include "sonic3air/menu/GameMenuBase.h"
++#include "sonic3air/data/TimeAttackLeaderboard.h"
+ 
+ 
+ class TimeAttackResultsMenu : public GameMenuBase
+@@ -30,6 +31,7 @@ public:
+ 	void addOtherTime(int hundreds);
+ 
+ private:
++	std::future<TimeAttackLeaderboard::Response> mPublishRequest;
+ 	GameMenuEntries mMenuEntries;
+ 
+ 	float mTime = 0.0f;
