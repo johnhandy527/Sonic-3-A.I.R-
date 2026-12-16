@@ -12,7 +12,13 @@ To submit a run, finish Time Attack using default rules, with mods and developer
 
 <!-- coderabbit-ai-generated-section:v1:8b1c8bd3daa2609dd2ca96e6187a5b914f724433febb2dd72e92427eab17f0ee -->
 
-The IPA has no default server. Use the [Wasmer Edge deployment](wasmer/README.md) or run the included service on a host with Python 3.10 or newer:
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:b321fa4b92715e828efdaddbee977f58af900e14d36747a6a67517c246fbfdf2 -->
+
+The IPA has no default server. Use the [Netlify API](netlify/README.md), the [Wasmer Edge deployment](wasmer/README.md), or run the included service on a host with Python 3.10 or newer:
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

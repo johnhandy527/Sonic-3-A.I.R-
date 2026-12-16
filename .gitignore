@@ -1,3 +1,5 @@
 /.build/
 /time-attack.sqlite3*
 /leaderboard/wasmer/app.yaml
+/leaderboard/netlify/node_modules/
+/leaderboard/netlify/.netlify/
