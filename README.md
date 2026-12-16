@@ -132,7 +132,21 @@ The service introduces the two peers by exchanging their observed IPv4 addresses
 
 ## Orientation, controllers, and Time Attack
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:0eebd5f12819dcb7c151cd21950bb6cf23227142f718a4a3e2f5e712b9bd0a8d -->
+
 The iPhone and iPad app supports portrait and landscape. Pair a compatible Bluetooth controller in iOS Settings, then use its directional pad or left stick and buttons in the game. On-screen controls remain available and can be adjusted in the game settings.
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:aaffc298a09369848a72c269886c818c08ec3fb74a29863632ceec4d1ad60583 -->
+
+In **Time Attack**, choose an act and character, then select **Replay** and use left or right to choose a saved run. Press Start to leave playback. Replays use the original build and game settings; use the same mods as the recording. Playback stops if the recorded position goes out of sync. Watching a replay does not save a new time.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

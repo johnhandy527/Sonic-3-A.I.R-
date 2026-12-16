@@ -1,0 +1,445 @@
+diff --git a/Oxygen/sonic3air/source/sonic3air/Game.cpp b/Oxygen/sonic3air/source/sonic3air/Game.cpp
+index ed68cdf..4f71d59 100644
+--- a/Oxygen/sonic3air/source/sonic3air/Game.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/Game.cpp
+@@ -99,6 +99,33 @@ void Game::shutdown()
+ 
+ void Game::update(float timeElapsed)
+ {
++	if (mPlayerRecorder.isWatchingReplay())
++	{
++		const auto& start = InputManager::instance().getController(0).Start;
++		const auto status = mPlayerRecorder.getReplayStatus();
++		if (status != PlayerRecorder::ReplayStatus::PLAYING || (mReplayCanExit && start.justPressed()))
++		{
++			const bool desynced = (status == PlayerRecorder::ReplayStatus::DESYNC);
++			if (desynced)
++			{
++				RMX_LOG_WARNING("Time Attack replay stopped: out of sync");
++			}
++			else if (status == PlayerRecorder::ReplayStatus::COMPLETE)
++			{
++				RMX_LOG_INFO("Time Attack replay completed");
++			}
++			else
++			{
++				RMX_LOG_INFO("Time Attack replay exited");
++			}
++			mPlayerRecorder.stopWatchReplay();
++			GameApp::instance().returnToMenu();
++			if (desynced)
++				SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Replay stopped", "This replay went out of sync. Use the original game settings and mods.", &EngineMain::instance().getSDLWindow());
++			return;
++		}
++		if (!start.isPressed()) mReplayCanExit = true;
++	}
+ 	// Update game client
+ 	mGameClient.updateClient(timeElapsed);
+ 
+@@ -394,6 +421,12 @@ void Game::startIntoLevel(Mode mode, uint32 submode, uint16 zoneAndAct, uint8 ch
+ 	GameApp::instance().enableStillImageBlur(false);
+ }
+ 
++bool Game::watchTimeAttackReplay(uint16 zoneAndAct, uint8 category, const std::wstring& filename)
++{
++	mReplayCanExit = false;
++	return mPlayerRecorder.startWatchReplay(zoneAndAct, category, filename);
++}
++
+ void Game::restartLevel()
+ {
+ 	Simulation& simulation = Application::instance().getSimulation();
+@@ -556,6 +589,7 @@ void Game::onPostUpdateFrame()
+ 
+ void Game::onUpdateControls()
+ {
++	mPlayerRecorder.injectWatchReplayInput();
+ 	if (mSkippableCutsceneFrames > 0 || mButtonYPressedDuringSkippableCutscene)	// Last check makes sure we'll ignore the press until it gets released
+ 	{
+ 		// Block input to the game
+@@ -569,6 +603,7 @@ void Game::onUpdateControls()
+ 
+ void Game::updateSpecialInput(float timeElapsed)
+ {
++	if (mPlayerRecorder.isWatchingReplay()) return;
+ 	// In time attack mode: Restart if holding Y button for a while
+ 	bool isCharging = false;
+ 	if (isInTimeAttackMode())
+@@ -892,6 +927,7 @@ int32 Game::getAchievementValue(uint32 achievementId)
+ 
+ void Game::setAchievementValue(uint32 achievementId, int32 value)
+ {
++	if (mPlayerRecorder.isWatchingReplay()) return;
+ 	SharedDatabase::Achievement* achievement = SharedDatabase::getAchievement(achievementId);
+ 	if (nullptr != achievement)
+ 	{
+@@ -906,6 +942,7 @@ bool Game::isAchievementComplete(uint32 achievementId)
+ 
+ void Game::setAchievementComplete(uint32 achievementId)
+ {
++	if (mPlayerRecorder.isWatchingReplay()) return;
+ 	// Can't affect achievements in debug mode (except if dev mode is active)
+ 	const bool hasDebugModeActive = getSetting(SharedDatabase::Setting::SETTING_DEBUG_MODE, true) != 0;
+ 	if (hasDebugModeActive && !EngineMain::getDelegate().useDeveloperFeatures())
+@@ -936,6 +973,7 @@ bool Game::isSecretUnlocked(uint32 secretId)
+ 
+ void Game::setSecretUnlocked(uint32 secretId)
+ {
++	if (mPlayerRecorder.isWatchingReplay()) return;
+ 	SharedDatabase::Secret* secret = SharedDatabase::getSecret(secretId);
+ 	RMX_CHECK(nullptr != secret, "Secret with ID " << secretId << " not found", return);
+ 
+@@ -970,6 +1008,7 @@ void Game::onLevelStart()
+ 
+ void Game::onZoneActCompleted(uint16 zoneAndAct)
+ {
++	if (mPlayerRecorder.isWatchingReplay()) return;
+ 	const uint8 bitNumber = (zoneAndAct >> 7) + (zoneAndAct & 1);
+ 	const uint32 bitValue = (1 << bitNumber);
+ 	const uint8 character = clamp(mLastCharacters, 1, 3) - 1;
+@@ -991,6 +1030,7 @@ uint16 Game::onFadedOutLoadingZone(uint16 zoneAndAct)
+ 
+ bool Game::onCharacterDied(uint8 playerIndex)
+ {
++	if (mPlayerRecorder.isWatchingReplay()) { mPlayerRecorder.failWatchReplay(); return false; }
+ 	// Death in time attack means level restart
+ 	if (isInTimeAttackMode())
+ 	{
+diff --git a/Oxygen/sonic3air/source/sonic3air/Game.h b/Oxygen/sonic3air/source/sonic3air/Game.h
+index 9f8fd50..bbc4f20 100644
+--- a/Oxygen/sonic3air/source/sonic3air/Game.h
++++ b/Oxygen/sonic3air/source/sonic3air/Game.h
+@@ -60,6 +60,7 @@ public:
+ 	void restartLevel();
+ 	void restartAtCheckpoint();
+ 	void restartTimeAttack(bool skipFadeout);
++	bool watchTimeAttackReplay(uint16 zoneAndAct, uint8 category, const std::wstring& filename);
+ 	void startIntoCompetitionMode();
+ 	static bool isOnlineCompetition();
+ 	void startIntoBlueSphere();
+@@ -150,6 +151,7 @@ private:
+ 	bool mReturnToMenuTriggered = false;
+ 	bool mRestartTriggered = false;
+ 	bool mRestartingTimeAttack = false;
++	bool mReplayCanExit = false;
+ 	bool mAllowRestartInGamePause = false;
+ 
+ 	uint32 mSkippableCutsceneFrames = 0;	// If > 0, a skippable cutscene is active
+diff --git a/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp b/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp
+index 675f939..2dec301 100644
+--- a/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp
+@@ -181,6 +181,116 @@ void PlayerRecorder::reset()
+ 	mCurrentRecording.mFrames.clear();
+ 	mCurrentPlaybacks.clear();
+ 	mStaffGhost.reset();
++	stopWatchReplay();
++}
++
++std::optional<PlayerRecorder::Recording> PlayerRecorder::loadWatchReplay(uint16 zoneAndAct, uint8 category, const std::wstring& filename, bool requireCompatible)
++{
++	// Only accept filenames in this act's own directory, including older numbered recordings.
++	std::wstring basename;
++	const std::wstring directory = TimeAttackData::getSavePath(zoneAndAct, category, &basename);
++	if (directory.empty() || filename.empty() || filename.size() > 128 ||
++		filename.find(L'/') != std::wstring::npos || filename.find(L'\\') != std::wstring::npos ||
++		filename.find(L"..") != std::wstring::npos || filename.find(L'\0') != std::wstring::npos ||
++		filename.compare(0, basename.size() + 1, basename + L"_") != 0 ||
++		filename.size() < basename.size() + 8 || filename.substr(filename.size() - 6) != L".s3rec")
++		return std::nullopt;
++	std::unique_ptr<InputStream> stream(FTX::FileSystem->createInputStream(directory + L"/" + filename));
++	if (!stream || stream->getSize() == 0 || stream->getSize() > 2 * 1024 * 1024)
++		return std::nullopt;
++	std::vector<uint8> buffer(stream->getSize());
++	if (stream->read(buffer.data(), buffer.size()) != buffer.size())
++		return std::nullopt;
++	Recording recording;
++	VectorBinarySerializer serializer(true, buffer);
++	if (!serializeRecording(serializer, recording) || serializer.getRemaining() != 0 || recording.mFrames.empty() ||
++		recording.mZoneAndAct != zoneAndAct || recording.mCategory != category)
++		return std::nullopt;
++	if (!requireCompatible)
++		return recording;
++	if (recording.mGameVersion != EngineMain::getDelegate().getAppMetaData().mBuildVersionNumber)
++		return std::nullopt;
++	// Settings are not changed for a replay: require the run's settings to match.
++	const auto& settings = SharedDatabase::getSettings();
++	for (const auto& saved : recording.mSettings)
++	{
++		const auto it = settings.find(saved.first);
++		if (it == settings.end() || ConfigurationImpl::instance().mActiveGameSettings->getValue(saved.first) != saved.second)
++			return std::nullopt;
++	}
++	for (const auto& pair : settings)
++	{
++		if (pair.second.mSerializationType == SharedDatabase::Setting::SerializationType::NONE)
++			continue;
++		const auto saved = std::find_if(recording.mSettings.begin(), recording.mSettings.end(),
++			[&pair](const auto& setting) { return setting.first == pair.first; });
++		const uint32 expected = saved == recording.mSettings.end() ? pair.second.mDefaultValue : saved->second;
++		if (ConfigurationImpl::instance().mActiveGameSettings->getValue(pair.first) != expected)
++			return std::nullopt;
++	}
++	return recording;
++}
++
++std::vector<PlayerRecorder::ReplayEntry> PlayerRecorder::listWatchReplays(uint16 zoneAndAct, uint8 category)
++{
++	std::vector<ReplayEntry> result;
++	const std::wstring directory = TimeAttackData::getSavePath(zoneAndAct, category);
++	if (directory.empty()) return result;
++	std::vector<rmx::FileIO::FileEntry> files;
++	FTX::FileSystem->listFiles(directory, false, files);
++	for (const auto& file : files)
++	{
++		if (file.mSize == 0 || file.mSize > 2 * 1024 * 1024) continue;
++		const auto recording = loadWatchReplay(zoneAndAct, category, file.mFilename, false);
++		if (recording) result.push_back({ file.mFilename, recording->mTime });
++	}
++	std::sort(result.begin(), result.end(), [](const ReplayEntry& a, const ReplayEntry& b) {
++		return a.mFrames == b.mFrames ? a.mFilename < b.mFilename : a.mFrames < b.mFrames;
++	});
++	return result;
++}
++
++bool PlayerRecorder::canWatchReplay(uint16 zoneAndAct, uint8 category, const std::wstring& filename)
++{
++	return loadWatchReplay(zoneAndAct, category, filename).has_value();
++}
++
++bool PlayerRecorder::startWatchReplay(uint16 zoneAndAct, uint8 category, const std::wstring& filename)
++{
++	auto recording = loadWatchReplay(zoneAndAct, category, filename);
++	if (!recording)
++		return false;
++	mWatchReplay = std::move(recording);
++	mReplayStatus = ReplayStatus::PLAYING;
++	mReplayPreviousInput = 0;
++	mRecordingActive = false;
++	mCurrentPlaybacks.clear();
++	mStaffGhost.reset();
++	mState = State::WAITING;
++	return true;
++}
++
++void PlayerRecorder::stopWatchReplay()
++{
++	mWatchReplay.reset();
++	mReplayStatus = ReplayStatus::NONE;
++	mReplayPreviousInput = 0;
++}
++
++void PlayerRecorder::injectWatchReplayInput()
++{
++	if (mReplayStatus != ReplayStatus::PLAYING || !mWatchReplay)
++		return;
++	uint32 index = 0;
++	if (mState == State::ACTIVE)
++		index = (uint32)mEmulatorInterface->readMemory16(0xfffffe04) + 1;
++	index = std::min<uint32>(index, (uint32)mWatchReplay->mFrames.size() - 1);
++	// Start exits playback and Y restarts Time Attack, so neither is injected.
++	const uint16 input = mWatchReplay->mFrames[index].mInput & ~((uint16)ControlsIn::Button::START | (uint16)ControlsIn::Button::Y);
++	auto& controls = ControlsIn::instance();
++	controls.injectInput(0, input);
++	controls.getGamepad(0).mPreviousInput = mReplayPreviousInput;
++	mReplayPreviousInput = input;
+ }
+ 
+ void PlayerRecorder::setEmulatorInterface(EmulatorInterface& emulatorInterface)
+@@ -274,6 +384,25 @@ void PlayerRecorder::onPostUpdateFrame()
+ 	if (mState == State::INACTIVE)
+ 		return;
+ 
++	// Replays are read-only. Stop when the recorded position no longer matches.
++	if (mReplayStatus == ReplayStatus::PLAYING && mWatchReplay)
++	{
++		EmulatorInterface& emu = *mEmulatorInterface;
++		if (emu.readMemory8(0xfffff600) == 0x0c && (int8)emu.readMemory8(0xfffff711) > 0)
++		{
++			mState = State::ACTIVE;
++			const uint32 frame = emu.readMemory16(0xfffffe04);
++			if (frame >= mWatchReplay->mFrames.size())
++				mReplayStatus = ReplayStatus::COMPLETE;
++			else if (mWatchReplay->mFrames[frame].mPosition.x != emu.readMemory16(0xffffb010) ||
++				mWatchReplay->mFrames[frame].mPosition.y != emu.readMemory16(0xffffb014))
++				mReplayStatus = ReplayStatus::DESYNC;
++			else if (frame + 1 == mWatchReplay->mFrames.size())
++				mReplayStatus = ReplayStatus::COMPLETE;
++		}
++		return;
++	}
++
+ 	// Nothing to do outside of main game
+ 	EmulatorInterface& emulatorInterface = *mEmulatorInterface;
+ 	const bool isMainGame = (emulatorInterface.readMemory8(0xfffff600) == 0x0c);
+diff --git a/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.h b/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.h
+index a993fbd..49af608 100644
+--- a/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.h
++++ b/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.h
+@@ -31,6 +31,17 @@ public:
+ 	void initRecording(const std::wstring& filename, uint16 zoneAndAct, uint8 character);
+ 	void initPlayback(const std::wstring& filename);
+ 
++	struct ReplayEntry { std::wstring mFilename; uint32 mFrames = 0; };
++	static std::vector<ReplayEntry> listWatchReplays(uint16 zoneAndAct, uint8 category);
++	enum class ReplayStatus { NONE, PLAYING, COMPLETE, DESYNC };
++	static bool canWatchReplay(uint16 zoneAndAct, uint8 category, const std::wstring& filename);
++	bool startWatchReplay(uint16 zoneAndAct, uint8 category, const std::wstring& filename);
++	void injectWatchReplayInput();
++	void stopWatchReplay();
++	inline bool isWatchingReplay() const { return mReplayStatus != ReplayStatus::NONE; }
++	inline ReplayStatus getReplayStatus() const { return mReplayStatus; }
++	void failWatchReplay() { if (isWatchingReplay()) mReplayStatus = ReplayStatus::DESYNC; }
++
+ 	void onPostUpdateFrame();
+ 	bool onTimeAttackFinish(int& hundreds, std::vector<int>& otherTimes);
+ 
+@@ -79,6 +90,7 @@ private:
+ 
+ 	static bool serializeRecording(VectorBinarySerializer& serializer, Recording& recording);
+ 	static std::optional<Recording> loadStaffGhost(uint16 zoneAndAct, uint8 category);
++	static std::optional<Recording> loadWatchReplay(uint16 zoneAndAct, uint8 category, const std::wstring& filename, bool requireCompatible = true);
+ 
+ private:
+ 	EmulatorInterface* mEmulatorInterface = nullptr;
+@@ -98,4 +110,7 @@ private:
+ 	Recording mCurrentRecording;
+ 	std::vector<Recording> mCurrentPlaybacks;
+ 	std::optional<Recording> mStaffGhost;
++	std::optional<Recording> mWatchReplay;
++	ReplayStatus mReplayStatus = ReplayStatus::NONE;
++	uint16 mReplayPreviousInput = 0;
+ };
+diff --git a/Oxygen/sonic3air/source/sonic3air/menu/GameApp.cpp b/Oxygen/sonic3air/source/sonic3air/menu/GameApp.cpp
+index 76f2881..ae20428 100644
+--- a/Oxygen/sonic3air/source/sonic3air/menu/GameApp.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/menu/GameApp.cpp
+@@ -224,6 +224,11 @@ void GameApp::render()
+ 	}
+ 
+ 	GuiBase::render();
++	if (Game::instance().getPlayerRecorder().isWatchingReplay())
++	{
++		drawer.printText(global::mSonicFontC, Recti(0, 8, FTX::screenRect().width, 20), "REPLAY - START TO EXIT", 5, Color::WHITE);
++		drawer.performRendering();
++	}
+ }
+ 
+ void GameApp::onStartGame()
+diff --git a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.cpp b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.cpp
+index a25c4c4..6aa22f0 100644
+--- a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.cpp
+@@ -42,7 +42,7 @@ TimeAttackMenu::TimeAttackMenu(MenuBackground& menuBackground) :
+ {
+ 	// Build up menu structure
+ 	{
+-		mMenuEntries.reserve(4);
++		mMenuEntries.reserve(5);
+ 
+ 		mZoneEntry = &mMenuEntries.addEntry();
+ 		mActEntry = &mMenuEntries.addEntry();
+@@ -73,6 +73,7 @@ TimeAttackMenu::TimeAttackMenu(MenuBackground& menuBackground) :
+ 		mCharacterEntry->addOption("Tails",				  (uint32)CharacterOption::TAILS);
+ 		mCharacterEntry->addOption("Knuckles",			  (uint32)CharacterOption::KNUCKLES);
+ 
++		mReplayEntry = &mMenuEntries.addEntry("No replays", 0x20);
+ 		mMenuEntries.addEntry("Back", 0x10);
+ 	}
+ 
+@@ -197,8 +198,23 @@ void TimeAttackMenu::update(float timeElapsed)
+ 				{
+ 					backToMainMenu();
+ 				}
++				else if (selectedData == 0x20)
++				{
++					const size_t index = mReplayEntry->mSelectedIndex;
++					if (index < mReplayFiles.size() && PlayerRecorder::canWatchReplay((uint16)mActEntry->selected().mValue, (uint8)mCharacterEntry->selected().mValue, mReplayFiles[index]))
++					{
++						mReplayToWatch = mReplayFiles[index];
++						triggerStartGame();
++					}
++					else
++					{
++						RMX_LOG_WARNING("Time Attack replay unavailable or incompatible");
++						SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Replay unavailable", "No compatible replay was found. Check the original game settings and mods.", &EngineMain::instance().getSDLWindow());
++					}
++				}
+ 				else
+ 				{
++					mReplayToWatch.clear();
+ 					triggerStartGame();
+ 				}
+ 			}
+@@ -234,6 +250,9 @@ void TimeAttackMenu::update(float timeElapsed)
+ 		mStaffGhostTarget = staffTime ? "Staff Ghost: " + TimeAttackData::getTimeString(*staffTime, 1) : "Staff Ghost: none";
+ 
+ 		mBestTimes.clear();
++		mReplayFiles.clear();
++		mReplayEntry->mOptions.clear();
++		mReplayEntry->mSelectedIndex = 0;
+ 		if (nullptr != timeAttackTable)
+ 		{
+ 			mBestTimes.reserve(timeAttackTable->mEntries.size());
+@@ -242,6 +261,11 @@ void TimeAttackMenu::update(float timeElapsed)
+ 				mBestTimes.emplace_back(TimeAttackData::getTimeString(entry.mTime, 1));
+ 			}
+ 		}
++		for (const auto& replay : PlayerRecorder::listWatchReplays(mBestTimesForZoneAct, mBestTimesForCharacters))
++		{
++			mReplayFiles.push_back(replay.mFilename);
++			mReplayEntry->addOption("Replay " + std::to_string(mReplayFiles.size()) + ": " + TimeAttackData::getTimeString(replay.mFrames, 1), (uint32)mReplayFiles.size() - 1);
++		}
+ 	}
+ 
+ 	if (mState == State::APPEAR)
+@@ -282,7 +306,7 @@ void TimeAttackMenu::render()
+ 	drawer.printText(global::mSonicFontC, Recti(anchorX, 4, 0, 18), "TIME ATTACK", 5, Color(1.0f, 1.0f, 1.0f, alpha));
+ 
+ 	// Menu entries
+-	const int positionY[] = { 116, 138, 160, 198 };
++	const int positionY[] = { 116, 138, 160, 181, 204 };
+ 	for (size_t line = 0; line < mMenuEntries.size(); ++line)
+ 	{
+ 		const auto& entry = mMenuEntries[line];
+@@ -326,7 +350,7 @@ void TimeAttackMenu::render()
+ 	}
+ 
+ 	if (!mStaffGhostTarget.empty())
+-		drawer.printText(global::mOxyfontRegular, Recti(anchorX - 160, 179, 200, 10), mStaffGhostTarget, 5, Color(1.0f, 0.35f, 0.35f, alpha));
++		drawer.printText(global::mOxyfontRegular, Recti(anchorX - 160, 101, 200, 10), mStaffGhostTarget, 5, Color(1.0f, 0.35f, 0.35f, alpha));
+ 
+ 	drawer.performRendering();
+ }
+@@ -344,6 +368,17 @@ void TimeAttackMenu::startGame()
+ 	// Init simulation
+ 	const uint8 characters = clamp(mCharacterEntry->selected().mValue >> 4, 1, 3);
+ 	Game::instance().startIntoLevel(Game::Mode::TIME_ATTACK, mCharacterEntry->selected().mValue, mActEntry->selected().mValue, characters);
++	if (!mReplayToWatch.empty())
++	{
++		const bool started = Game::instance().watchTimeAttackReplay((uint16)mActEntry->selected().mValue, (uint8)mCharacterEntry->selected().mValue, mReplayToWatch);
++		mReplayToWatch.clear();
++		if (!started)
++		{
++			GameApp::instance().returnToMenu();
++			SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Replay unavailable", "The replay could not be loaded.", &EngineMain::instance().getSDLWindow());
++			return;
++		}
++	}
+ 	GameApp::instance().onStartGame();
+ 	mMenuBackground->setGameStartedMenu();
+ 
+diff --git a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.h b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.h
+index aeaf436..7f0231f 100644
+--- a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.h
++++ b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.h
+@@ -52,6 +52,9 @@ private:
+ 	GameMenuEntry* mZoneEntry = nullptr;
+ 	GameMenuEntry* mActEntry = nullptr;
+ 	GameMenuEntry* mCharacterEntry = nullptr;
++	GameMenuEntry* mReplayEntry = nullptr;
++	std::vector<std::wstring> mReplayFiles;
++	std::wstring mReplayToWatch;
+ 
+ 	State mState = State::INACTIVE;
+ 	int mPreferredAct = 0;	// 0 or 1

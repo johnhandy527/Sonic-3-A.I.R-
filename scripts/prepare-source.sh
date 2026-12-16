@@ -19,3 +19,4 @@ git -C "$destination" apply --index --whitespace=nowarn "$root/patches/ios-onlin
 git -C "$destination" apply --index --whitespace=nowarn "$root/patches/ios-online-competition.patch"
 git -C "$destination" apply --index --whitespace=nowarn "$root/patches/ios-join-match.patch"
 git -C "$destination" apply --index --whitespace=nowarn "$root/patches/ios-mod-manager.patch"
+git -C "$destination" apply --index --whitespace=nowarn "$root/patches/ios-timeattack-replay.patch"
