@@ -146,7 +146,13 @@ The iPhone and iPad app supports portrait and landscape. Pair a compatible Bluet
 
 <!-- coderabbit-ai-generated-section:v1:16245ae73382448736ea875c4adcabaa5641c634228d88ecf15620179b201da5 -->
 
-In **Time Attack**, choose an act and character, then select **Replay** and use left or right to choose a saved run. Press Start to leave playback. Replays use the original build and game settings; use the same mods as the recording. Playback stops if the recorded position goes out of sync. Watching a replay does not save a new time.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:c8446c60bef6cdd01b2311aa7d9449ea0cb9017cb0b99e98d92c1979862548a2 -->
+
+In **Time Attack**, choose an act and character, then select **Replay** and use left or right to choose a saved run or **Staff Replay**. Staff Replays play in red, including compatible Staff Ghosts imported through Files. Press Start to leave playback. Replays use the original build and game settings; use the same mods as the recording. Playback stops if the recorded position goes out of sync. Watching a replay does not save a new time.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Choose **Online Leaderboard** to browse community times and download a ghost to race. See the [leaderboard setup guide](leaderboard/README.md) to connect the app to a shared server.
 

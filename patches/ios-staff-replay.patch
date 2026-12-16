@@ -1,0 +1,216 @@
+diff --git a/Oxygen/sonic3air/scripts/main_oxygen.lemon b/Oxygen/sonic3air/scripts/main_oxygen.lemon
+index e0b9bc5..6697627 100644
+--- a/Oxygen/sonic3air/scripts/main_oxygen.lemon
++++ b/Oxygen/sonic3air/scripts/main_oxygen.lemon
+@@ -103,6 +103,16 @@ function bool Game.isTimeAttack()
+ 	return false
+ }
+ 
++function bool Game.isWatchingStaffReplay()
++{
++	return false
++}
++
++function void Game.drawStaffReplaySprite(u64 key, s16 px, s16 py, u16 atex, u8 flags, u16 renderQueue, u8 angle, u8 alpha)
++{
++	Renderer.drawCustomSprite(key, px, py, atex, flags, renderQueue, angle, alpha)
++}
++
+ function void Game.onTimeAttackFinish()
+ {
+ 	// Ignore this function call
+diff --git a/Oxygen/sonic3air/scripts/standalone/rendering/render_character.lemon b/Oxygen/sonic3air/scripts/standalone/rendering/render_character.lemon
+index dfa59a9..843920d 100644
+--- a/Oxygen/sonic3air/scripts/standalone/rendering/render_character.lemon
++++ b/Oxygen/sonic3air/scripts/standalone/rendering/render_character.lemon
+@@ -345,6 +345,10 @@ function bool Standalone.drawCharacterSprite(u8 character, u8 variant, s16 px, s
+ 	{
+ 		Renderer.drawCustomSprite(key, px, py, atex, flags | SPRITE_FLAG_PRIO, 0xa800, angle, 0xc0ffffff, 0x8000)
+ 	}
++	else if (isPlayer1 && Game.isWatchingStaffReplay())
++	{
++		Game.drawStaffReplaySprite(key, px, py, atex, flags, renderQueue, angle, 255)
++	}
+ 	else
+ 	{
+ 		Renderer.drawCustomSprite(key, px, py, atex, flags, renderQueue, angle, 255)
+@@ -384,7 +388,10 @@ function bool Standalone.drawCharacterSprite(u8 character, u8 variant, s16 px, s
+ 				py0 &= level.height.bitmask
+ 
+ 			Renderer.setSpriteTagWithPosition(characterAddress + 0x10 + i, px0, py0)
+-			Renderer.drawCustomSprite(key, px0, py0, atex, flags, renderQueue - i, angle, 192 - i * 32)
++			if (isPlayer1 && Game.isWatchingStaffReplay())
++				Game.drawStaffReplaySprite(key, px0, py0, atex, flags, renderQueue - i, angle, 192 - i * 32)
++			else
++				Renderer.drawCustomSprite(key, px0, py0, atex, flags, renderQueue - i, angle, 192 - i * 32)
+ 		}
+ 	}
+ 
+diff --git a/Oxygen/sonic3air/source/sonic3air/Game.cpp b/Oxygen/sonic3air/source/sonic3air/Game.cpp
+index 4f71d59..1fcf4c2 100644
+--- a/Oxygen/sonic3air/source/sonic3air/Game.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/Game.cpp
+@@ -29,6 +29,7 @@
+ #include "oxygen/helper/FileHelper.h"
+ #include "oxygen/network/netplay/NetplayManager.h"
+ #include "oxygen/rendering/parts/RenderParts.h"
++#include "oxygen/rendering/parts/SpriteManager.h"
+ #include "oxygen/simulation/CodeExec.h"
+ #include "oxygen/simulation/EmulatorInterface.h"
+ #include "oxygen/simulation/Simulation.h"
+@@ -220,6 +221,9 @@ void Game::registerScriptBindings(lemon::Module& module)
+ 
+ 		builder.addNativeFunction("Game.isNormalGame", lemon::wrap(*this, &Game::isNormalGame), defaultFlags);
+ 		builder.addNativeFunction("Game.isTimeAttack", lemon::wrap(*this, &Game::isTimeAttack), defaultFlags);
++		builder.addNativeFunction("Game.isWatchingStaffReplay", lemon::wrap(*this, &Game::isWatchingStaffReplay), defaultFlags);
++		builder.addNativeFunction("Game.drawStaffReplaySprite", lemon::wrap(*this, &Game::drawStaffReplaySprite), defaultFlags)
++			.setParameters("key", "px", "py", "atex", "flags", "renderQueue", "angle", "alpha");
+ 		builder.addNativeFunction("Game.onTimeAttackFinish", lemon::wrap(*this, &Game::onTimeAttackFinish), defaultFlags);
+ 
+ 		builder.addNativeFunction("Game.changePlanePatternRectAtex", lemon::wrap(*this, &Game::changePlanePatternRectAtex), defaultFlags)
+@@ -421,6 +425,14 @@ void Game::startIntoLevel(Mode mode, uint32 submode, uint16 zoneAndAct, uint8 ch
+ 	GameApp::instance().enableStillImageBlur(false);
+ }
+ 
++void Game::drawStaffReplaySprite(uint64 key, int16 px, int16 py, uint16 atex, uint8 flags, uint16 renderQueue, uint8 angle, uint8 alpha)
++{
++	if (!isWatchingStaffReplay()) return;
++	const Color tint(0.45f, 0.10f, 0.10f, 0.75f * (float)alpha / 255.0f);
++	const Color added(0.55f, 0.015f, 0.015f, 0.0f);
++	RenderParts::instance().getSpriteManager().drawCustomSprite(key, Vec2i(px, py), atex, flags, renderQueue, tint, (float)angle / 128.0f * PI_FLOAT, 1.0f, added);
++}
++
+ bool Game::watchTimeAttackReplay(uint16 zoneAndAct, uint8 category, const std::wstring& filename)
+ {
+ 	mReplayCanExit = false;
+diff --git a/Oxygen/sonic3air/source/sonic3air/Game.h b/Oxygen/sonic3air/source/sonic3air/Game.h
+index bbc4f20..7e01fd2 100644
+--- a/Oxygen/sonic3air/source/sonic3air/Game.h
++++ b/Oxygen/sonic3air/source/sonic3air/Game.h
+@@ -120,6 +120,8 @@ private:
+ 
+ 	inline bool isNormalGame()	{ return isInNormalGameMode(); }
+ 	inline bool isTimeAttack()	{ return isInTimeAttackMode(); }
++	inline bool isWatchingStaffReplay() { return mPlayerRecorder.isWatchingStaffReplay(); }
++	void drawStaffReplaySprite(uint64 key, int16 px, int16 py, uint16 atex, uint8 flags, uint16 renderQueue, uint8 angle, uint8 alpha);
+ 	bool onTimeAttackFinish();
+ 
+ 	void changePlanePatternRectAtex(uint16 px, uint16 py, uint16 width, uint16 height, uint8 planeIndex, uint8 atex);
+diff --git a/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp b/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp
+index 65c8d39..2408ff4 100644
+--- a/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp
+@@ -33,6 +33,7 @@ namespace
+ 	//  - 0x0106 = Serialization of settings
+ 	const uint16 EARLIEST_FORMAT_VERSION = 0x0103;
+ 	const uint16 CURRENT_FORMAT_VERSION	 = 0x0106;
++	const std::wstring STAFF_REPLAY = L"@staff";
+ 
+ 	const wchar_t* getLeadingZeroString(uint32 value)
+ 	{
+@@ -272,6 +273,14 @@ void PlayerRecorder::reset()
+ 
+ std::optional<PlayerRecorder::Recording> PlayerRecorder::loadWatchReplay(uint16 zoneAndAct, uint8 category, const std::wstring& filename, bool requireCompatible)
+ {
++	if (filename == STAFF_REPLAY)
++	{
++		auto staff = loadStaffGhost(zoneAndAct, category);
++		if (staff && (!requireCompatible || isReplayCompatible(*staff)))
++			return staff;
++		return std::nullopt;
++	}
++
+ 	// Only accept filenames in this act's own directory, including older numbered recordings.
+ 	std::wstring basename;
+ 	const std::wstring directory = TimeAttackData::getSavePath(zoneAndAct, category, &basename);
+@@ -292,17 +301,22 @@ std::optional<PlayerRecorder::Recording> PlayerRecorder::loadWatchReplay(uint16
+ 	if (!serializeRecording(serializer, recording) || serializer.getRemaining() != 0 || recording.mFrames.empty() ||
+ 		recording.mZoneAndAct != zoneAndAct || recording.mCategory != category)
+ 		return std::nullopt;
+-	if (!requireCompatible)
++	if (!requireCompatible || isReplayCompatible(recording))
+ 		return recording;
++	return std::nullopt;
++}
++
++bool PlayerRecorder::isReplayCompatible(const Recording& recording)
++{
+ 	if (recording.mGameVersion != EngineMain::getDelegate().getAppMetaData().mBuildVersionNumber)
+-		return std::nullopt;
++		return false;
+ 	// Settings are not changed for a replay: require the run's settings to match.
+ 	const auto& settings = SharedDatabase::getSettings();
+ 	for (const auto& saved : recording.mSettings)
+ 	{
+ 		const auto it = settings.find(saved.first);
+ 		if (it == settings.end() || ConfigurationImpl::instance().mActiveGameSettings->getValue(saved.first) != saved.second)
+-			return std::nullopt;
++			return false;
+ 	}
+ 	for (const auto& pair : settings)
+ 	{
+@@ -312,9 +326,9 @@ std::optional<PlayerRecorder::Recording> PlayerRecorder::loadWatchReplay(uint16
+ 			[&pair](const auto& setting) { return setting.first == pair.first; });
+ 		const uint32 expected = saved == recording.mSettings.end() ? pair.second.mDefaultValue : saved->second;
+ 		if (ConfigurationImpl::instance().mActiveGameSettings->getValue(pair.first) != expected)
+-			return std::nullopt;
++			return false;
+ 	}
+-	return recording;
++	return true;
+ }
+ 
+ std::vector<PlayerRecorder::ReplayEntry> PlayerRecorder::listWatchReplays(uint16 zoneAndAct, uint8 category)
+@@ -333,6 +347,9 @@ std::vector<PlayerRecorder::ReplayEntry> PlayerRecorder::listWatchReplays(uint16
+ 	std::sort(result.begin(), result.end(), [](const ReplayEntry& a, const ReplayEntry& b) {
+ 		return a.mFrames == b.mFrames ? a.mFilename < b.mFilename : a.mFrames < b.mFrames;
+ 	});
++	const auto staff = loadWatchReplay(zoneAndAct, category, STAFF_REPLAY, false);
++	if (staff)
++		result.push_back({ STAFF_REPLAY, staff->mTime, true });
+ 	return result;
+ }
+ 
+diff --git a/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.h b/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.h
+index b01833b..68e0592 100644
+--- a/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.h
++++ b/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.h
+@@ -31,7 +31,7 @@ public:
+ 	void initRecording(const std::wstring& filename, uint16 zoneAndAct, uint8 character);
+ 	void initPlayback(const std::wstring& filename);
+ 
+-	struct ReplayEntry { std::wstring mFilename; uint32 mFrames = 0; };
++	struct ReplayEntry { std::wstring mFilename; uint32 mFrames = 0; bool mIsStaff = false; };
+ 	static std::vector<ReplayEntry> listWatchReplays(uint16 zoneAndAct, uint8 category);
+ 	enum class ReplayStatus { NONE, PLAYING, COMPLETE, DESYNC };
+ 	static bool canWatchReplay(uint16 zoneAndAct, uint8 category, const std::wstring& filename);
+@@ -39,6 +39,7 @@ public:
+ 	void injectWatchReplayInput();
+ 	void stopWatchReplay();
+ 	inline bool isWatchingReplay() const { return mReplayStatus != ReplayStatus::NONE; }
++	inline bool isWatchingStaffReplay() const { return isWatchingReplay() && mWatchReplay && mWatchReplay->mIsStaffGhost; }
+ 	inline ReplayStatus getReplayStatus() const { return mReplayStatus; }
+ 	void failWatchReplay() { if (isWatchingReplay()) mReplayStatus = ReplayStatus::DESYNC; }
+ 
+@@ -97,6 +98,7 @@ private:
+ 	static std::optional<Recording> decodeLeaderboardGhost(uint16 zoneAndAct, uint8 category, std::vector<uint8>& bytes);
+ 	static std::optional<Recording> loadLeaderboardGhost(uint16 zoneAndAct, uint8 category);
+ 	static std::optional<Recording> loadStaffGhost(uint16 zoneAndAct, uint8 category);
++	static bool isReplayCompatible(const Recording& recording);
+ 	static std::optional<Recording> loadWatchReplay(uint16 zoneAndAct, uint8 category, const std::wstring& filename, bool requireCompatible = true);
+ 
+ private:
+diff --git a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.cpp b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.cpp
+index 3d4dd35..ddd8d59 100644
+--- a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.cpp
+@@ -278,7 +278,8 @@ void TimeAttackMenu::update(float timeElapsed)
+ 		for (const auto& replay : PlayerRecorder::listWatchReplays(mBestTimesForZoneAct, mBestTimesForCharacters))
+ 		{
+ 			mReplayFiles.push_back(replay.mFilename);
+-			mReplayEntry->addOption("Replay " + std::to_string(mReplayFiles.size()) + ": " + TimeAttackData::getTimeString(replay.mFrames, 1), (uint32)mReplayFiles.size() - 1);
++			const std::string label = replay.mIsStaff ? "Staff Replay: " : "Replay " + std::to_string(mReplayFiles.size()) + ": ";
++			mReplayEntry->addOption(label + TimeAttackData::getTimeString(replay.mFrames, 1), (uint32)mReplayFiles.size() - 1);
+ 		}
+ 	}
+ 
