@@ -1,0 +1,230 @@
+diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobby.h b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobby.h
+index e323484..1c692cf 100644
+--- a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobby.h
++++ b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobby.h
+@@ -1,8 +1,10 @@
+ /* Part of Sonic 3 A.I.R., distributed under the GNU GPLv3. */
+ #pragma once
+ 
++#include <algorithm>
+ #include <arpa/inet.h>
+ #include <cstdint>
++#include <optional>
+ #include <string>
+ #include <vector>
+ #include "rmxbase/_jsoncpp/json/json.h"
+@@ -14,6 +16,7 @@ static constexpr const char* CORE = "Sonic3AIR-iOS-UDP";
+ static constexpr const char* FRONTEND = "Sonic3AIR iOS only";
+ // Automatic hole punching requires a peer using the same lobby protocol.
+ static constexpr const char* VERSION = BUILD_STRING "-ios2";
++static constexpr const char* SEARCH_PREFIX = "AIRiOS-Q-";
+ static constexpr const char* HOST_GAME = "Sonic3AIR-iOS-only";
+ static constexpr const char* JOIN_GAME = "Sonic3AIR-iOS-request";
+ static constexpr const char* COMPETITION_HOST_GAME = "Sonic3AIR-iOS-competition";
+@@ -91,4 +94,31 @@ inline std::vector<Room> findRooms(const Json::Value& root, const std::string& o
+     }
+     return rooms;
+ }
++
++// Keep manual rooms available, and give pairs of searching players opposite roles.
++// The name prefix identifies searches without changing the existing lobby protocol.
++inline std::optional<Room> selectMatch(const Json::Value& root, const std::string& ownName,
++                                       const std::string& localPrefix, bool competition)
++{
++    if (!findRooms(root, ownName, ownName, competition).empty()) return std::nullopt;
++    auto rooms = findRooms(root, ownName, {}, competition);
++    rooms.erase(std::remove_if(rooms.begin(), rooms.end(), [&](const Room& room) {
++        return (!localPrefix.empty() && room.username.rfind(localPrefix, 0) == 0) ||
++            !findRooms(root, ownName, room.username, competition).empty();
++    }), rooms.end());
++    std::sort(rooms.begin(), rooms.end(), [](const Room& a, const Room& b) {
++        return a.username < b.username;
++    });
++    rooms.erase(std::unique(rooms.begin(), rooms.end(), [](const Room& a, const Room& b) {
++        return a.username == b.username;
++    }), rooms.end());
++
++    for (const Room& room : rooms)
++        if (room.username.rfind(SEARCH_PREFIX, 0) != 0) return room;
++
++    const auto ownPosition = std::lower_bound(rooms.begin(), rooms.end(), ownName,
++        [](const Room& room, const std::string& name) { return room.username < name; });
++    if ((ownPosition - rooms.begin()) % 2 != 0) return *(ownPosition - 1);
++    return std::nullopt;
++}
+ }
+diff --git a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobbyIOS.h b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobbyIOS.h
+index a0cbb3a..a215585 100644
+--- a/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobbyIOS.h
++++ b/Oxygen/sonic3air/build/_xcode/sonic3air_iosApp/RetroLobbyIOS.h
+@@ -1,6 +1,7 @@
+ /* Part of Sonic 3 A.I.R., distributed under the GNU GPLv3. */
+ #pragma once
+ #include "RetroLobby.h"
++#include "oxygen/network/netplay/NetplayHost.h"
+ #include <memory>
+ 
+ namespace
+@@ -14,6 +15,18 @@ namespace
+     NSString* sRetroTarget = nil;
+     CFAbsoluteTime sRetroLastAnnounce = 0;
+     NSUInteger sRetroGeneration = 0;
++    bool sRetroSearching = false;
++    bool sRetroAnnounced = false;
++    NSTimeInterval sRetroSearchDeadline = 0;
++
++    NSString* searchPrefix()
++    {
++        static NSString* prefix = nil;
++        if (!prefix)
++            prefix = [NSString stringWithFormat:@"%s%@-", retro_lobby::SEARCH_PREFIX,
++                      [NSUUID.UUID.UUIDString substringToIndex:8]];
++        return prefix;
++    }
+ 
+     NSString* retroName()
+     {
+@@ -107,6 +120,9 @@ namespace
+         UIAlertController* list = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
+         if (!failed)
+         {
++            [list addAction:[UIAlertAction actionWithTitle:@"Find Match" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
++                sCoopChoice = OnlineCoopChoice{OnlineCoopChoice::Action::RETRO_FIND, {}};
++            }]];
+             [list addAction:[UIAlertAction actionWithTitle:@"Host public room" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+                 sCoopChoice = OnlineCoopChoice{OnlineCoopChoice::Action::RETRO_HOST, {}};
+             }]];
+@@ -179,6 +195,10 @@ namespace
+                     NetplayManager::instance().closeConnections();
+                     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "RetroArch lobby", "Could not advertise this room. Try again later.", &EngineMain::instance().getSDLWindow());
+                 }
++                else
++                {
++                    sRetroAnnounced = true;
++                }
+             });
+         }];
+         [sRetroHostTask resume];
+@@ -201,24 +221,57 @@ namespace
+                 std::unique_ptr<Json::CharReader> reader(builder.newCharReader()); std::string errors;
+                 if (!reader->parse(start, start + data.length, &root, &errors) || !root.isArray()) return;
+                 auto& netplay = NetplayManager::instance();
+-                for (const auto& peer : retro_lobby::findRooms(root, target.UTF8String ?: "", target.UTF8String ?: "", netplay.isDirectCompetition()))
++                const std::string ownName = target.UTF8String ?: "";
++                const bool competition = netplay.isDirectCompetition();
++                for (const auto& peer : retro_lobby::findRooms(root, ownName, ownName, competition))
+                     netplay.punchRetroPeer(SocketAddress(peer.address, peer.port));
++
++                const auto* host = netplay.getNetplayHost();
++                if (!sRetroSearching || !sRetroAnnounced || !host ||
++                    host->getHostState() != NetplayHost::HostState::NONE || !host->getPlayerConnections().empty())
++                    return;
++                const auto match = retro_lobby::selectMatch(root, ownName, searchPrefix().UTF8String ?: "", competition);
++                if (!match) return;
++
++                const auto mode = netplay.getDirectMode();
++                if (netplay.openRetroCoop(match->address.c_str(), match->port, mode))
++                    startRetroLobbyHosting(match->username.c_str());
++                else
++                {
++                    stopRetroLobbyHosting();
++                    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Find Match", "Could not open the network socket on this device.", &EngineMain::instance().getSDLWindow());
++                }
+             });
+         }];
+         [sRetroPollTask resume];
+     }
+ }
+ 
+-void startRetroLobbyHosting(const char* target)
++bool isRetroMatchSearching()
++{
++    return sRetroSearching;
++}
++
++void startRetroLobbyHosting(const char* target, bool searching)
+ {
+     stopRetroLobbyHosting();
+-    sRetroName = nil; // A fresh room identity prevents stale requests on re-host.
++    sRetroSearching = searching;
++    sRetroSearchDeadline = NSProcessInfo.processInfo.systemUptime + 60.0;
++    // A fresh identity prevents stale requests from a previous room from matching.
++    sRetroName = searching ? [searchPrefix() stringByAppendingString:[NSUUID.UUID.UUIDString substringToIndex:8]] : nil;
+     sRetroTarget = target ? [NSString stringWithUTF8String:target] : nil;
+     sRetroLastAnnounce = 0;
+     const NSUInteger generation = sRetroGeneration;
+     sRetroTimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+     dispatch_source_set_timer(sRetroTimer, DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC, NSEC_PER_MSEC * 100);
+     dispatch_source_set_event_handler(sRetroTimer, ^{
++        if (sRetroSearching && NSProcessInfo.processInfo.systemUptime >= sRetroSearchDeadline)
++        {
++            stopRetroLobbyHosting();
++            NetplayManager::instance().closeConnections();
++            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Find Match", "No player connected. Try Find Match again or choose Join Match.", &EngineMain::instance().getSDLWindow());
++            return;
++        }
+         const CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+         if (now - sRetroLastAnnounce >= 6 && NetplayManager::instance().getRetroExternalPort())
+         {
+@@ -233,6 +286,8 @@ void startRetroLobbyHosting(const char* target)
+ void stopRetroLobbyHosting()
+ {
+     ++sRetroGeneration;
++    sRetroSearching = false;
++    sRetroAnnounced = false;
+     if (sRetroTimer) { dispatch_source_cancel(sRetroTimer); sRetroTimer = nil; }
+     if (sRetroHostTask) { [sRetroHostTask cancel]; sRetroHostTask = nil; }
+     if (sRetroPollTask) { [sRetroPollTask cancel]; sRetroPollTask = nil; }
+diff --git a/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.cpp b/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.cpp
+index 90da01a..0149198 100644
+--- a/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.cpp
+@@ -194,13 +194,14 @@ void MainMenu::update(float timeElapsed)
+ 			}
+ 			else
+ 			{
+-				const bool retro = choice->mAction == OnlineCoopChoice::Action::RETRO_HOST || choice->mAction == OnlineCoopChoice::Action::RETRO_JOIN;
++				const bool searching = choice->mAction == OnlineCoopChoice::Action::RETRO_FIND;
++				const bool retro = searching || choice->mAction == OnlineCoopChoice::Action::RETRO_HOST || choice->mAction == OnlineCoopChoice::Action::RETRO_JOIN;
+ 				const bool opened = retro ? netplay.openRetroCoop(joining ? choice->mAddress.c_str() : nullptr, choice->mPort, mode)
+ 				                          : netplay.openDirectCoop(joining ? choice->mAddress.c_str() : nullptr);
+ 				if (!opened)
+ 					SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, title, "Could not open the network socket on this device.", window);
+ 				else if (retro)
+-					startRetroLobbyHosting(joining ? choice->mRoomName.c_str() : nullptr);
++					startRetroLobbyHosting(joining ? choice->mRoomName.c_str() : nullptr, searching);
+ 			}
+ 			return;
+ 		}
+@@ -425,6 +426,8 @@ void MainMenu::render()
+ 		const char* status = netplay.getNetplayHost() != nullptr
+ 			? (netplay.isDirectCompetition() ? "Waiting for opponent..." : "Waiting for Tails (UDP 28840)")
+ 			: "Connecting to host...";
++		if (isRetroMatchSearching())
++			status = "Finding a match...";
+ 		switch (netplay.getMatchState())
+ 		{
+ 			case NetplayManager::MatchState::CONNECTING: status = "Contacting matchmaker..."; break;
+diff --git a/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.h b/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.h
+index 41c7ee9..318c57f 100644
+--- a/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.h
++++ b/Oxygen/sonic3air/source/sonic3air/menu/MainMenu.h
+@@ -21,7 +21,7 @@ ModImportResult pollModZipImport();
+ 
+ struct OnlineCoopChoice
+ {
+-	enum class Action { CANCEL, HOST, JOIN, QUICK_MATCH, RETRO_HOST, RETRO_JOIN };
++	enum class Action { CANCEL, HOST, JOIN, QUICK_MATCH, RETRO_HOST, RETRO_JOIN, RETRO_FIND };
+ 	Action mAction;
+ 	std::string mAddress;
+ 	uint16 mPort = 0;
+@@ -29,7 +29,8 @@ struct OnlineCoopChoice
+ };
+ bool openOnlineLobby(SDL_Window& window, bool competition);
+ std::optional<OnlineCoopChoice> takeOnlineCoopChoice();
+-void startRetroLobbyHosting(const char* target);
++void startRetroLobbyHosting(const char* target, bool searching = false);
++bool isRetroMatchSearching();
+ void stopRetroLobbyHosting();
+ #endif
+ 

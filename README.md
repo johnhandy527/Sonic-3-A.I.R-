@@ -54,7 +54,13 @@ On both devices, use the same IPA and compatible ROM. Disable developer mode and
 
 <!-- coderabbit-ai-generated-section:v1:b1dfb79767d807a91e13b2d80b535f77e354dc3f953f56b39efccf6e9e7a4377 -->
 
-- **RetroArch lobby:** Open **Online Co-op**. One player chooses **Host public room** and waits; the other chooses **Join Match**, then selects the host. Use **Refresh** to check for newly listed rooms. This uses UDP hole punching without router port forwarding or address entry. Some networks block direct connections. The Sonic 3 A.I.R. server discovers each UDP address, and the public lobby publishes both players’ IP addresses and ports over unencrypted HTTP. Rooms may remain visible for up to 45 seconds after hosting stops. Pick **Manual connection** for the following options.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:244d1b04bc33360db8642dbd13d9fe9e77e05da452af7a31900c9f6fac8b18c7 -->
+
+- **RetroArch lobby:** Open **Online Co-op** and choose **Find Match** to find a compatible room automatically. If none is available, the game waits for another player for up to one minute. You can also choose **Host public room** or **Join Match** to select a room manually. Use **Refresh** to check for newly listed rooms. This uses UDP hole punching without router port forwarding or address entry. Some networks block direct connections. The Sonic 3 A.I.R. server discovers each UDP address, and the public lobby publishes both players’ IP addresses and ports over unencrypted HTTP. Rooms may remain visible for up to 45 seconds after hosting stops. Pick **Manual connection** for the following options.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -76,7 +82,13 @@ On both devices, use the same IPA and compatible ROM. Disable developer mode and
 
 <!-- coderabbit-ai-generated-section:v1:43dc7399a19ee27635cd87e33d6eec2b4a02e6c49c50b258a19211583b6f8069 -->
 
-2. One player taps **Host public room**. The other taps **Join Match** and selects that room. Tap **Refresh** to check for new rooms. No address entry, relay, or router port forwarding is required.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:c46101fd25b0c9327fe10b46809b6850cf7773cc67eb1d43d983cef955fccec9 -->
+
+2. Both players can tap **Find Match** to pair automatically. To select a room yourself, one player taps **Host public room** and the other taps **Join Match**. Tap **Refresh** to check for new rooms. No address entry, relay, or router port forwarding is required.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 3. Pick **Grand Prix** or **Match Race**. Each player uses their own controls, and both see the split screen. Press **A** to confirm choices and **Start** to leave.
@@ -101,7 +113,13 @@ Open **Mods → Import Mod ZIP** to select a Sonic 3 A.I.R. add-on from Files. T
 
 <!-- /coderabbit-ai-generated:v1 -->
 
-The IPA has no built-in public matchmaker. Put the included service on a host that can receive public IPv4 traffic on **UDP 28841**, and share its hostname with the players:
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:d4d9b6e9bae92d8414271648b2a1ebffacb69f4e6aa7f9b8f84d8d0175861cc3 -->
+
+The separate **Quick Match** option under **Manual connection** needs a custom server. Put the included service on a host that can receive public IPv4 traffic on **UDP 28841**, and share its hostname with the players:
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ```bash
 python3 matchmaking/matchmaker.py

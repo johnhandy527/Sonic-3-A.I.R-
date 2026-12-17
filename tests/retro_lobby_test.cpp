@@ -95,6 +95,45 @@ int main(int argc, char** argv)
     assert(retro_lobby::announceBody("Challenger", 50000, "AIRiOS-12345678", true)
         .find("&game_name=Sonic3AIR-iOS-competition-request&") != std::string::npos);
 
+    // A waiting pair gets opposite roles regardless of the lobby's ordering.
+    for (const bool competition : {false, true})
+    {
+        const std::string first = "AIRiOS-Q-11111111-11111111";
+        const std::string second = "AIRiOS-Q-22222222-22222222";
+        const std::string third = "AIRiOS-Q-33333333-33333333";
+        const std::string fourth = "AIRiOS-Q-44444444-44444444";
+        Json::Value waiting(Json::arrayValue);
+        const auto add = [&](const std::string& name, const std::string& target = {}, bool otherMode = false) {
+            Json::Value room = roomsByMode[0];
+            auto& fields = room["fields"];
+            fields["username"] = name;
+            fields["subsystem_name"] = target;
+            fields["game_name"] = retro_lobby::gameName(competition != otherMode, !target.empty());
+            waiting.append(room);
+        };
+        assert(!retro_lobby::selectMatch(waiting, second, "AIRiOS-Q-22222222-", competition));
+        add(third);
+        add(second);
+        add(fourth);
+        add(first);
+        add(first); // Duplicate list entries do not shift pair assignments.
+        add("AIRiOS-Q-22222222-00000000"); // Stale self advertisement.
+        // Drop the stale entry for clients from the other three devices.
+        assert(retro_lobby::selectMatch(waiting, second, "AIRiOS-Q-22222222-", competition)->username == first);
+        assert(waiting.removeIndex(5, nullptr));
+        assert(!retro_lobby::selectMatch(waiting, first, "AIRiOS-Q-11111111-", competition));
+        assert(!retro_lobby::selectMatch(waiting, third, "AIRiOS-Q-33333333-", competition));
+        assert(retro_lobby::selectMatch(waiting, fourth, "AIRiOS-Q-44444444-", competition)->username == third);
+        add("Other-mode-host", {}, true);
+        assert(!retro_lobby::selectMatch(waiting, first, "AIRiOS-Q-11111111-", competition));
+        add("Manual-host");
+        assert(retro_lobby::selectMatch(waiting, first, "AIRiOS-Q-11111111-", competition)->username == "Manual-host");
+        add("Incoming-player", first);
+        assert(!retro_lobby::selectMatch(waiting, first, "AIRiOS-Q-11111111-", competition));
+        add("Pending-manual-guest", "Manual-host");
+        assert(!retro_lobby::selectMatch(waiting, second, "AIRiOS-Q-22222222-", competition));
+    }
+
     assert(retro_lobby::findRooms(parse("[" + valid + "]"), "AIRiOS-12345678").empty());
     assert(retro_lobby::findRooms(parse("{}"), "").empty());
     assert(retro_lobby::findRooms(parse("[1,null,{}, {\"fields\":[]} ]"), "").empty());
