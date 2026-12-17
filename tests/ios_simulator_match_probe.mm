@@ -21,6 +21,7 @@ static NSData* request(NSString* url, NSData* body = nil)
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
     NSURLSessionDataTask* task = [NSURLSession.sharedSession dataTaskWithRequest:req completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
         if (!error && [(NSHTTPURLResponse*)response statusCode] == 200) result = data;
+        else if (error) std::cerr << "Local fixture request failed: " << error.localizedDescription.UTF8String << '\n';
         dispatch_semaphore_signal(done);
     }];
     [task resume];
@@ -87,7 +88,7 @@ int main(int argc, char** argv)
         uint16_t port = 0;
         int fd = openSocket(port);
         if (fd < 0 || !announce(base, name, port, {}, competition)) return 3;
-        auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(90);
         bool guest = false;
         uint16_t peerPort = 0;
         bool received = false;

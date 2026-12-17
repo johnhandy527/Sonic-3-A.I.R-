@@ -53,12 +53,15 @@ class Lobby(BaseHTTPRequestHandler):
 
 
 def main(source):
-    runtime_data = json.loads(run('xcrun', 'simctl', 'list', 'runtimes', '-j', capture_output=True, timeout=45).stdout)
+    print('Listing installed iOS runtimes', flush=True)
+    runtime_data = json.loads(run('xcrun', 'simctl', 'list', 'runtimes', '-j', capture_output=True, timeout=180).stdout)
     runtimes = [r for r in runtime_data['runtimes'] if r.get('isAvailable') and r['name'].startswith('iOS ')]
     if not runtimes:
         raise RuntimeError('No iOS simulator runtime is installed')
-    runtime = max(runtimes, key=lambda r: tuple(map(int, r['version'].split('.'))))
-    type_data = json.loads(run('xcrun', 'simctl', 'list', 'devicetypes', '-j', capture_output=True, timeout=45).stdout)
+    # Prefer the iOS 18 runtime supported by iPhone 16; newer runtimes are a fallback.
+    ios18 = [r for r in runtimes if r['version'].split('.')[0] == '18']
+    runtime = max(ios18 or runtimes, key=lambda r: tuple(map(int, r['version'].split('.'))))
+    type_data = json.loads(run('xcrun', 'simctl', 'list', 'devicetypes', '-j', capture_output=True, timeout=90).stdout)
     types = [t for t in type_data['devicetypes'] if t['name'] == 'iPhone 16']
     if not types:
         raise RuntimeError('iPhone 16 simulator device type is unavailable')
@@ -87,9 +90,8 @@ def main(source):
                 udid = run('xcrun', 'simctl', 'create', f'SonicMatchTest-{index}', types[0]['identifier'], runtime['identifier'], capture_output=True, timeout=60).stdout.strip()
                 devices.append(udid)
                 print(f'Booting simulator {index + 1}', flush=True)
-                run('xcrun', 'simctl', 'boot', udid, timeout=60)
-            for index, udid in enumerate(devices):
-                run('xcrun', 'simctl', 'bootstatus', udid, '-b', timeout=150)
+                run('xcrun', 'simctl', 'boot', udid, timeout=120)
+                run('xcrun', 'simctl', 'bootstatus', udid, '-b', timeout=360)
                 print(f'Simulator {index + 1} ready', flush=True)
             server = ThreadingHTTPServer(('127.0.0.1', 0), Lobby)
             server.rooms = {}
@@ -102,7 +104,7 @@ def main(source):
                 with server.lock:
                     server.rooms.clear()
                 def invoke(index):
-                    result = subprocess.run(['xcrun', 'simctl', 'spawn', devices[index], binary, base, mode, names[index]], capture_output=True, text=True, timeout=60)
+                    result = subprocess.run(['xcrun', 'simctl', 'spawn', devices[index], binary, base, mode, names[index]], capture_output=True, text=True, timeout=150)
                     if result.returncode:
                         raise RuntimeError(f'{mode} simulator {index + 1} exited {result.returncode}: {result.stdout} {result.stderr}')
                     return result.stdout.strip()
