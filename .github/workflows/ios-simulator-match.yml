@@ -2,13 +2,6 @@ name: iOS simulator matchmaking probe
 
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - '.github/workflows/ios-simulator-match.yml'
-      - 'tests/ios_simulator_match_probe.mm'
-      - 'tests/test_ios_simulator_match.py'
-      - 'patches/ios-find-match.patch'
-      - 'scripts/prepare-source.sh'
 
 permissions:
   contents: read
