@@ -1,0 +1,25 @@
+name: iOS simulator matchmaking probe
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/ios-simulator-match.yml'
+      - 'tests/ios_simulator_match_probe.mm'
+      - 'tests/test_ios_simulator_match.py'
+      - 'patches/ios-find-match.patch'
+      - 'scripts/prepare-source.sh'
+
+permissions:
+  contents: read
+
+jobs:
+  simulator-match:
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Prepare pinned game source
+        run: scripts/prepare-source.sh
+      - name: Match two iOS simulator probes
+        run: python3 -B tests/test_ios_simulator_match.py .build/sonic3air

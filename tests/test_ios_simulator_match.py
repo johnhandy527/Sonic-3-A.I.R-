@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Exercise two ROM-free iOS simulator probes against an isolated localhost lobby.
+
+Run on macOS with Xcode and an installed iOS simulator runtime:
+    python3 -B tests/test_ios_simulator_match.py <prepared-source>
+This checks the real C++ lobby helpers plus iOS HTTP and UDP sockets. The game UI,
+physical device behavior and traversal between networks are outside this test.
+"""
+from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs
+import json
+import platform
+import subprocess
+import sys
+import tempfile
+import threading
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def run(*args, **kwargs):
+    return subprocess.run(args, check=True, text=True, **kwargs)
+
+
+class Lobby(BaseHTTPRequestHandler):
+    def log_message(self, *_args):
+        pass
+
+    def do_POST(self):
+        if self.path != '/add':
+            self.send_error(404)
+            return
+        fields = {k: v[0] for k, v in parse_qs(self.rfile.read(int(self.headers['Content-Length'])).decode(), keep_blank_values=True).items()}
+        fields.update(ip='203.0.113.9', port=int(fields['port']), player_count=1, host_method=0, has_password=False)
+        with self.server.lock:
+            self.server.rooms[fields['username']] = {'fields': fields}
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b'status=OK\nid=1\n')
+
+    def do_GET(self):
+        if self.path != '/list/':
+            self.send_error(404)
+            return
+        with self.server.lock:
+            body = json.dumps(list(self.server.rooms.values())).encode()
+        self.send_response(200)
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def main(source):
+    runtime_data = json.loads(run('xcrun', 'simctl', 'list', 'runtimes', '-j', capture_output=True).stdout)
+    runtimes = [r for r in runtime_data['runtimes'] if r.get('isAvailable') and r['name'].startswith('iOS ')]
+    if not runtimes:
+        raise RuntimeError('No iOS simulator runtime is installed')
+    runtime = max(runtimes, key=lambda r: tuple(map(int, r['version'].split('.'))))
+    type_data = json.loads(run('xcrun', 'simctl', 'list', 'devicetypes', '-j', capture_output=True).stdout)
+    types = [t for t in type_data['devicetypes'] if t['name'] == 'iPhone 16']
+    if not types:
+        raise RuntimeError('iPhone 16 simulator device type is unavailable')
+
+    devices = []
+    server = None
+    thread = None
+    try:
+        with tempfile.TemporaryDirectory(prefix='sonic-ios-sim-match-') as directory:
+            binary = str(Path(directory) / 'match-probe')
+            sdk = run('xcrun', '--sdk', 'iphonesimulator', '--show-sdk-path', capture_output=True).stdout.strip()
+            arch = platform.machine()
+            if arch not in ('x86_64', 'arm64'):
+                raise RuntimeError('Unsupported simulator host architecture: ' + arch)
+            jsoncpp = source / 'librmx/source/rmxbase/_jsoncpp'
+            run('xcrun', '--sdk', 'iphonesimulator', 'clang++', '-std=c++17', '-fobjc-arc',
+                '-target', arch + '-apple-ios15.0-simulator', '-isysroot', sdk, '-framework', 'Foundation',
+                '-I' + str(jsoncpp), '-I' + str(source / 'librmx/source'),
+                '-I' + str(source / 'Oxygen/sonic3air/source'),
+                '-I' + str(source / 'Oxygen/sonic3air/build/_xcode/sonic3air_iosApp'),
+                str(ROOT / 'tests/ios_simulator_match_probe.mm'),
+                *(str(jsoncpp / f'json_{name}.cpp') for name in ('reader', 'value', 'writer')), '-o', binary)
+            for index in range(2):
+                udid = run('xcrun', 'simctl', 'create', f'SonicMatchTest-{index}', types[0]['identifier'], runtime['identifier'], capture_output=True).stdout.strip()
+                devices.append(udid)
+                run('xcrun', 'simctl', 'boot', udid)
+            for udid in devices:
+                run('xcrun', 'simctl', 'bootstatus', udid, '-b', timeout=240)
+            server = ThreadingHTTPServer(('127.0.0.1', 0), Lobby)
+            server.rooms = {}
+            server.lock = threading.Lock()
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            base = f'http://127.0.0.1:{server.server_port}'
+            names = ('AIRiOS-Q-11111111-11111111', 'AIRiOS-Q-22222222-22222222')
+            for mode in ('coop', 'competition'):
+                with server.lock:
+                    server.rooms.clear()
+                def invoke(index):
+                    return run('xcrun', 'simctl', 'spawn', devices[index], binary, base, mode, names[index], capture_output=True, timeout=60).stdout.strip()
+                with ThreadPoolExecutor(max_workers=2) as executor:
+                    results = list(executor.map(invoke, range(2)))
+                assert sorted(results) == [mode + ' guest UDP round trip observed', mode + ' host UDP round trip observed'], results
+                print(mode + ': two iOS simulator probes matched and exchanged UDP packets', flush=True)
+    finally:
+        if server:
+            server.shutdown()
+            server.server_close()
+        if thread:
+            thread.join(timeout=5)
+        for udid in devices:
+            subprocess.run(['xcrun', 'simctl', 'shutdown', udid], capture_output=True)
+            subprocess.run(['xcrun', 'simctl', 'delete', udid], capture_output=True)
+
+
+if __name__ == '__main__':
+    if len(sys.argv) != 2:
+        raise SystemExit(__doc__)
+    main(Path(sys.argv[1]).resolve(strict=True))
