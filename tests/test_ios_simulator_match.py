@@ -53,12 +53,12 @@ class Lobby(BaseHTTPRequestHandler):
 
 
 def main(source):
-    runtime_data = json.loads(run('xcrun', 'simctl', 'list', 'runtimes', '-j', capture_output=True).stdout)
+    runtime_data = json.loads(run('xcrun', 'simctl', 'list', 'runtimes', '-j', capture_output=True, timeout=45).stdout)
     runtimes = [r for r in runtime_data['runtimes'] if r.get('isAvailable') and r['name'].startswith('iOS ')]
     if not runtimes:
         raise RuntimeError('No iOS simulator runtime is installed')
     runtime = max(runtimes, key=lambda r: tuple(map(int, r['version'].split('.'))))
-    type_data = json.loads(run('xcrun', 'simctl', 'list', 'devicetypes', '-j', capture_output=True).stdout)
+    type_data = json.loads(run('xcrun', 'simctl', 'list', 'devicetypes', '-j', capture_output=True, timeout=45).stdout)
     types = [t for t in type_data['devicetypes'] if t['name'] == 'iPhone 16']
     if not types:
         raise RuntimeError('iPhone 16 simulator device type is unavailable')
@@ -67,9 +67,10 @@ def main(source):
     server = None
     thread = None
     try:
+        print('Using iOS simulator runtime ' + runtime['name'], flush=True)
         with tempfile.TemporaryDirectory(prefix='sonic-ios-sim-match-') as directory:
             binary = str(Path(directory) / 'match-probe')
-            sdk = run('xcrun', '--sdk', 'iphonesimulator', '--show-sdk-path', capture_output=True).stdout.strip()
+            sdk = run('xcrun', '--sdk', 'iphonesimulator', '--show-sdk-path', capture_output=True, timeout=45).stdout.strip()
             arch = platform.machine()
             if arch not in ('x86_64', 'arm64'):
                 raise RuntimeError('Unsupported simulator host architecture: ' + arch)
@@ -80,13 +81,16 @@ def main(source):
                 '-I' + str(source / 'Oxygen/sonic3air/source'),
                 '-I' + str(source / 'Oxygen/sonic3air/build/_xcode/sonic3air_iosApp'),
                 str(ROOT / 'tests/ios_simulator_match_probe.mm'),
-                *(str(jsoncpp / f'json_{name}.cpp') for name in ('reader', 'value', 'writer')), '-o', binary)
+                *(str(jsoncpp / f'json_{name}.cpp') for name in ('reader', 'value', 'writer')), '-o', binary, timeout=120)
+            print('Simulator probe compiled', flush=True)
             for index in range(2):
-                udid = run('xcrun', 'simctl', 'create', f'SonicMatchTest-{index}', types[0]['identifier'], runtime['identifier'], capture_output=True).stdout.strip()
+                udid = run('xcrun', 'simctl', 'create', f'SonicMatchTest-{index}', types[0]['identifier'], runtime['identifier'], capture_output=True, timeout=60).stdout.strip()
                 devices.append(udid)
-                run('xcrun', 'simctl', 'boot', udid)
-            for udid in devices:
-                run('xcrun', 'simctl', 'bootstatus', udid, '-b', timeout=240)
+                print(f'Booting simulator {index + 1}', flush=True)
+                run('xcrun', 'simctl', 'boot', udid, timeout=60)
+            for index, udid in enumerate(devices):
+                run('xcrun', 'simctl', 'bootstatus', udid, '-b', timeout=150)
+                print(f'Simulator {index + 1} ready', flush=True)
             server = ThreadingHTTPServer(('127.0.0.1', 0), Lobby)
             server.rooms = {}
             server.lock = threading.Lock()
@@ -98,7 +102,10 @@ def main(source):
                 with server.lock:
                     server.rooms.clear()
                 def invoke(index):
-                    return run('xcrun', 'simctl', 'spawn', devices[index], binary, base, mode, names[index], capture_output=True, timeout=60).stdout.strip()
+                    result = subprocess.run(['xcrun', 'simctl', 'spawn', devices[index], binary, base, mode, names[index]], capture_output=True, text=True, timeout=60)
+                    if result.returncode:
+                        raise RuntimeError(f'{mode} simulator {index + 1} exited {result.returncode}: {result.stdout} {result.stderr}')
+                    return result.stdout.strip()
                 with ThreadPoolExecutor(max_workers=2) as executor:
                     results = list(executor.map(invoke, range(2)))
                 assert sorted(results) == [mode + ' guest UDP round trip observed', mode + ' host UDP round trip observed'], results
@@ -110,8 +117,11 @@ def main(source):
         if thread:
             thread.join(timeout=5)
         for udid in devices:
-            subprocess.run(['xcrun', 'simctl', 'shutdown', udid], capture_output=True)
-            subprocess.run(['xcrun', 'simctl', 'delete', udid], capture_output=True)
+            for action in ('shutdown', 'delete'):
+                try:
+                    subprocess.run(['xcrun', 'simctl', action, udid], capture_output=True, timeout=20)
+                except subprocess.TimeoutExpired:
+                    print(f'Simulator {action} timed out', flush=True)
 
 
 if __name__ == '__main__':
