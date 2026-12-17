@@ -1,0 +1,201 @@
+diff --git a/Oxygen/sonic3air/source/sonic3air/Game.cpp b/Oxygen/sonic3air/source/sonic3air/Game.cpp
+index 1fcf4c2..0c6a354 100644
+--- a/Oxygen/sonic3air/source/sonic3air/Game.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/Game.cpp
+@@ -169,7 +169,7 @@ void Game::update(float timeElapsed)
+ 	}
+ 	else if (mRestartTriggered)
+ 	{
+-		startIntoLevel(mMode, mSubMode, mLastZoneAndAct, mLastCharacters);
++		startIntoLevel(mMode, mSubMode, mLastZoneAndAct, mLastCharacters, mPrioritizeOnlineGhost);
+ 		mRestartTriggered = false;
+ 	}
+ }
+@@ -393,8 +393,9 @@ void Game::startIntoActSelect()
+ 	startIntoGameInternal();
+ }
+ 
+-void Game::startIntoLevel(Mode mode, uint32 submode, uint16 zoneAndAct, uint8 characters)
++void Game::startIntoLevel(Mode mode, uint32 submode, uint16 zoneAndAct, uint8 characters, bool prioritizeOnlineGhost)
+ {
++	mPrioritizeOnlineGhost = prioritizeOnlineGhost && mode == Mode::TIME_ATTACK;
+ 	mMode = mode;
+ 	mSubMode = submode;
+ 
+@@ -418,7 +419,7 @@ void Game::startIntoLevel(Mode mode, uint32 submode, uint16 zoneAndAct, uint8 ch
+ 
+ 		if (!recordingsDir.empty())
+ 		{
+-			mPlayerRecorder.initForDirectory(recordingsDir, recBaseFilename, zoneAndAct, category);
++			mPlayerRecorder.initForDirectory(recordingsDir, recBaseFilename, zoneAndAct, category, mPrioritizeOnlineGhost);
+ 		}
+ 	}
+ 
+@@ -457,7 +458,7 @@ void Game::restartTimeAttack(bool skipFadeout)
+ {
+ 	if (skipFadeout)
+ 	{
+-		startIntoLevel(mMode, mSubMode, mLastZoneAndAct, mLastCharacters);
++		startIntoLevel(mMode, mSubMode, mLastZoneAndAct, mLastCharacters, mPrioritizeOnlineGhost);
+ 	}
+ 	else
+ 	{
+diff --git a/Oxygen/sonic3air/source/sonic3air/Game.h b/Oxygen/sonic3air/source/sonic3air/Game.h
+index 7e01fd2..5c88b8b 100644
+--- a/Oxygen/sonic3air/source/sonic3air/Game.h
++++ b/Oxygen/sonic3air/source/sonic3air/Game.h
+@@ -56,7 +56,7 @@ public:
+ 	void startIntoTitleScreen();
+ 	void startIntoDataSelect();
+ 	void startIntoActSelect();
+-	void startIntoLevel(Mode mode, uint32 submode, uint16 zoneAndAct, uint8 characters);
++	void startIntoLevel(Mode mode, uint32 submode, uint16 zoneAndAct, uint8 characters, bool prioritizeOnlineGhost = false);
+ 	void restartLevel();
+ 	void restartAtCheckpoint();
+ 	void restartTimeAttack(bool skipFadeout);
+@@ -148,6 +148,7 @@ private:
+ 
+ 	uint16 mLastZoneAndAct = 0;
+ 	uint8  mLastCharacters = 0;
++	bool mPrioritizeOnlineGhost = false;
+ 
+ 	bool mReceivedTimeAttackFinished = false;
+ 	bool mReturnToMenuTriggered = false;
+diff --git a/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp b/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp
+index 2408ff4..7d56f82 100644
+--- a/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp
+@@ -407,21 +407,27 @@ void PlayerRecorder::setCurrentDirectory(const std::wstring& directory)
+ 	mDirectory = directory;
+ }
+ 
+-void PlayerRecorder::initForDirectory(const std::wstring& directory, const std::wstring& recBaseFilename, uint16 zoneAndAct, uint8 category)
++void PlayerRecorder::initForDirectory(const std::wstring& directory, const std::wstring& recBaseFilename, uint16 zoneAndAct, uint8 category, bool prioritizeOnlineGhost)
+ {
+ 	const std::wstring filename = getUnusedRecordingFilename(directory, recBaseFilename);
+ 	setCurrentDirectory(directory);
+ 	initRecording(filename, zoneAndAct, category);
+-	if (mMaxGhosts > 0)
+-		mStaffGhost = loadStaffGhost(zoneAndAct, category);
+-	if (mMaxGhosts > (mStaffGhost ? 1 : 0))
++	if (prioritizeOnlineGhost)
+ 	{
+ 		mLeaderboardGhost = loadLeaderboardGhost(zoneAndAct, category);
+-		if (mLeaderboardGhost)
+-		{
+-			mLeaderboardGhost->mIndex = mStaffGhost ? 1 : 0;
+-			RMX_LOG_INFO("Loaded downloaded Time Attack ghost");
+-		}
++		if (mLeaderboardGhost) mMaxGhosts = std::max(1, mMaxGhosts);
++	}
++	if (mMaxGhosts > (mLeaderboardGhost ? 1 : 0))
++	{
++		mStaffGhost = loadStaffGhost(zoneAndAct, category);
++		if (mStaffGhost) mStaffGhost->mIndex = mLeaderboardGhost ? 1 : 0;
++	}
++	if (!prioritizeOnlineGhost && mMaxGhosts > (mStaffGhost ? 1 : 0))
++		mLeaderboardGhost = loadLeaderboardGhost(zoneAndAct, category);
++	if (mLeaderboardGhost)
++	{
++		mLeaderboardGhost->mIndex = prioritizeOnlineGhost ? 0 : (mStaffGhost ? 1 : 0);
++		RMX_LOG_INFO("Loaded downloaded Time Attack ghost");
+ 	}
+ 
+ 	// Load entries from the time attack table
+diff --git a/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.h b/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.h
+index 68e0592..f1e82d5 100644
+--- a/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.h
++++ b/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.h
+@@ -27,7 +27,7 @@ public:
+ 
+ 	inline bool isPlaying() const  { return (mState != State::INACTIVE && !mRecordingActive); }
+ 
+-	void initForDirectory(const std::wstring& directory, const std::wstring& recBaseFilename, uint16 zoneAndAct, uint8 character);
++	void initForDirectory(const std::wstring& directory, const std::wstring& recBaseFilename, uint16 zoneAndAct, uint8 character, bool prioritizeOnlineGhost = false);
+ 	void initRecording(const std::wstring& filename, uint16 zoneAndAct, uint8 character);
+ 	void initPlayback(const std::wstring& filename);
+ 
+diff --git a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.cpp b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.cpp
+index ddd8d59..ed5783d 100644
+--- a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.cpp
+@@ -115,6 +115,7 @@ void TimeAttackMenu::onFadeIn()
+ {
+ 	mState = State::APPEAR;
+ 	mLeaderboardOpen = false;
++	mRaceOnlineGhost = false;
+ 	mLeaderboardRequest = {};
+ 
+ 	mMenuBackground->showPreview(true);
+@@ -320,6 +321,8 @@ void TimeAttackMenu::rebuildLeaderboardEntries()
+ 		mLeaderboardEntries.addEntry(std::to_string(i + 1) + ". Runner " + run.mRunner + "   " +
+ 			TimeAttackData::getTimeString(run.mFrames, 1), (uint32)i);
+ 	}
++	if (PlayerRecorder::getLeaderboardGhostTime((uint16)mActEntry->selected().mValue, (uint8)mCharacterEntry->selected().mValue))
++		mLeaderboardEntries.addEntry("Race Online Ghost", 103);
+ 	mLeaderboardEntries.addEntry("Refresh", 100);
+ 	mLeaderboardEntries.addEntry("Remove Downloaded Ghost", 101);
+ 	mLeaderboardEntries.addEntry("Back", 102);
+@@ -353,8 +356,10 @@ void TimeAttackMenu::updateLeaderboard()
+ 		{
+ 			if (response.mStatus == 200 && PlayerRecorder::saveLeaderboardGhost(zone, category, mDownloadFrames, std::move(response.mBody)))
+ 			{
+-				mLeaderboardStatus = "Ghost saved. Start this act to race it.";
++				mLeaderboardStatus = "Ghost saved. Choose Race Online Ghost.";
+ 				mLeaderboardGhostTarget = "Online Ghost: " + TimeAttackData::getTimeString(mDownloadFrames, 1);
++				rebuildLeaderboardEntries();
++				mLeaderboardEntries.mSelectedEntryIndex = (int)mOnlineRuns.size();
+ 				playMenuSound(0xaf);
+ 			}
+ 			else
+@@ -415,12 +420,28 @@ void TimeAttackMenu::updateLeaderboard()
+ 		mLeaderboardURL = TimeAttackLeaderboard::endpoint();
+ 		refreshLeaderboard();
+ 	}
++	else if (choice == 103)
++	{
++		if (PlayerRecorder::getLeaderboardGhostTime(zone, category))
++		{
++			mLeaderboardOpen = false;
++			mReplayToWatch.clear();
++			mRaceOnlineGhost = true;
++			triggerStartGame();
++		}
++		else
++		{
++			mLeaderboardStatus = "Ghost unavailable or incompatible.";
++			rebuildLeaderboardEntries();
++		}
++	}
+ 	else if (choice == 101)
+ 	{
+ 		if (PlayerRecorder::clearLeaderboardGhost(zone, category))
+ 		{
+ 			mLeaderboardStatus = "Downloaded ghost cleared.";
+ 			mLeaderboardGhostTarget.clear();
++			rebuildLeaderboardEntries();
+ 		}
+ 		else
+ 		{
+@@ -545,7 +566,8 @@ void TimeAttackMenu::startGame()
+ {
+ 	// Init simulation
+ 	const uint8 characters = clamp(mCharacterEntry->selected().mValue >> 4, 1, 3);
+-	Game::instance().startIntoLevel(Game::Mode::TIME_ATTACK, mCharacterEntry->selected().mValue, mActEntry->selected().mValue, characters);
++	Game::instance().startIntoLevel(Game::Mode::TIME_ATTACK, mCharacterEntry->selected().mValue, mActEntry->selected().mValue, characters, mRaceOnlineGhost);
++	mRaceOnlineGhost = false;
+ 	if (!mReplayToWatch.empty())
+ 	{
+ 		const bool started = Game::instance().watchTimeAttackReplay((uint16)mActEntry->selected().mValue, (uint8)mCharacterEntry->selected().mValue, mReplayToWatch);
+diff --git a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.h b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.h
+index da2b714..4154dad 100644
+--- a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.h
++++ b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.h
+@@ -54,6 +54,7 @@ private:
+ 
+ private:
+ 	struct OnlineRun { std::string mId; std::string mRunner; uint32 mFrames; };
++	bool mRaceOnlineGhost = false;
+ 	bool mLeaderboardOpen = false;
+ 	bool mDownloadingGhost = false;
+ 	uint32 mDownloadFrames = 0;

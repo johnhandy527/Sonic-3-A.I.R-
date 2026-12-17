@@ -2,7 +2,13 @@
 
 # Time Attack online leaderboard
 
-Choose **Time Attack → Online Leaderboard** after selecting the act and character. The board shows up to 25 community times for that selection. Choose a row to download its ghost, then go back and start the same act. The downloaded ghost is cyan and stays on the device until replaced or removed from the leaderboard menu. Enable **Time Attack Ghosts** and leave at least two ghost slots available on acts that also have a Staff Ghost.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:86f745034336ab297eea0156ef1372675e97fbb2ae5d2888fbeb8aa6f1ee5417 -->
+
+Choose **Time Attack → Online Leaderboard** after selecting the act and character. The board shows up to 25 community times for that selection. Choose a row to download its ghost, then choose **Race Online Ghost** to start the act. The cyan ghost stays on the device until replaced or removed from the leaderboard menu. Racing from the leaderboard displays the online ghost even if recorded ghosts are disabled; normal starts continue to use the configured ghost limit.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 To submit a run, finish Time Attack using default rules, with mods and developer mode disabled, and choose **Publish Time + Ghost**. This shares the run's time, inputs, and ghost positions. A random token saved on the device identifies its best run on each board. A public runner code derived from that token appears next to the time. The server does not verify gameplay, so the board is for community comparisons. Local records and Staff Ghosts are separate.
 
