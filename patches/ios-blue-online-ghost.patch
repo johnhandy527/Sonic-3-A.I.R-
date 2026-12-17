@@ -1,0 +1,30 @@
+diff --git a/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp b/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp
+index 7d56f82..9ebda6d 100644
+--- a/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/data/PlayerRecorder.cpp
+@@ -711,9 +711,9 @@ void PlayerRecorder::updatePlayback(const Recording& recording, uint16 frameNumb
+ 
+ 	const uint8 character = (recording.mCategory >> 4) - 1;
+ 	const Vec2i velocity = (frameNumber > 0) ? (frame.mPosition - recording.mFrames[frameNumber-1].mPosition) : Vec2i(0, 1);
+-	// Add red as well as tinting so blue pixels on Sonic's sprite still show red.
+-	const Color tint = recording.mIsStaffGhost ? Color(0.45f, 0.10f, 0.10f, 0.75f) : (recording.mIsLeaderboardGhost ? Color(0.25f, 0.95f, 1.0f, 0.75f) : Color(1.5f, 1.5f, 1.5f, 0.65f));
+-	const Color added = recording.mIsStaffGhost ? Color(0.55f, 0.015f, 0.015f, 0.0f) : Color::TRANSPARENT;
++	// Add color as well as tinting so every character remains visibly red or blue.
++	const Color tint = recording.mIsStaffGhost ? Color(0.45f, 0.10f, 0.10f, 0.75f) : (recording.mIsLeaderboardGhost ? Color(0.10f, 0.20f, 0.70f, 0.75f) : Color(1.5f, 1.5f, 1.5f, 0.65f));
++	const Color added = recording.mIsStaffGhost ? Color(0.55f, 0.015f, 0.015f, 0.0f) : (recording.mIsLeaderboardGhost ? Color(0.015f, 0.05f, 0.55f, 0.0f) : Color::TRANSPARENT);
+ 	s3air::drawPlayerSprite(emulatorInterface, character, Vec2i(px, py), velocity, frame.mSprite, frame.mFlags & 0x43, frame.mRotation, tint, &frameNumber, tint, 0x99990000 + recording.mIndex * 0x10, added);
+ }
+ 
+diff --git a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.cpp b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.cpp
+index ed5783d..8daa7ed 100644
+--- a/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.cpp
++++ b/Oxygen/sonic3air/source/sonic3air/menu/TimeAttackMenu.cpp
+@@ -546,7 +546,7 @@ void TimeAttackMenu::render()
+ 	}
+ 
+ 	if (!mLeaderboardGhostTarget.empty())
+-		drawer.printText(global::mOxyfontRegular, Recti(anchorX - 160, 85, 200, 10), mLeaderboardGhostTarget, 5, Color(0.35f, 0.9f, 1.0f, alpha));
++		drawer.printText(global::mOxyfontRegular, Recti(anchorX - 160, 85, 200, 10), mLeaderboardGhostTarget, 5, Color(0.35f, 0.55f, 1.0f, alpha));
+ 
+ 	if (!mStaffGhostTarget.empty())
+ 		drawer.printText(global::mOxyfontRegular, Recti(anchorX - 160, 101, 200, 10), mStaffGhostTarget, 5, Color(1.0f, 0.35f, 0.35f, alpha));

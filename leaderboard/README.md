@@ -6,7 +6,13 @@
 
 <!-- coderabbit-ai-generated-section:v1:86f745034336ab297eea0156ef1372675e97fbb2ae5d2888fbeb8aa6f1ee5417 -->
 
-Choose **Time Attack → Online Leaderboard** after selecting the act and character. The board shows up to 25 community times for that selection. Choose a row to download its ghost, then choose **Race Online Ghost** to start the act. The cyan ghost stays on the device until replaced or removed from the leaderboard menu. Racing from the leaderboard displays the online ghost even if recorded ghosts are disabled; normal starts continue to use the configured ghost limit.
+Choose **Time Attack → Online Leaderboard** after selecting the act and character. The board shows up to 25 community times for that selection. Choose a row to download its ghost, then choose **Race Online Ghost** to start the act. <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:5064928c1e269fbd79765bddd559ee72c427267c7f6dcc698b1069177eebab08 -->
+
+The blue ghost stays on the device until replaced or removed from the leaderboard menu.
+
+<!-- /coderabbit-ai-generated:v1 --> Racing from the leaderboard displays the online ghost even if recorded ghosts are disabled; normal starts continue to use the configured ghost limit.
 
 <!-- /coderabbit-ai-generated:v1 -->
 
