@@ -86,13 +86,18 @@ def main(source):
                 str(ROOT / 'tests/ios_simulator_match_probe.mm'),
                 *(str(jsoncpp / f'json_{name}.cpp') for name in ('reader', 'value', 'writer')), '-o', binary, timeout=120)
             print('Simulator probe compiled', flush=True)
+            # Create both devices before booting: creating another while the first
+            # is busy starting services can stall on a shared hosted runner.
             for index in range(2):
-                udid = run('xcrun', 'simctl', 'create', f'SonicMatchTest-{index}', types[0]['identifier'], runtime['identifier'], capture_output=True, timeout=60).stdout.strip()
+                udid = run('xcrun', 'simctl', 'create', f'SonicMatchTest-{index}', types[0]['identifier'], runtime['identifier'], capture_output=True, timeout=180).stdout.strip()
                 devices.append(udid)
+            def boot(index):
+                udid = devices[index]
                 print(f'Booting simulator {index + 1}', flush=True)
                 run('xcrun', 'simctl', 'boot', udid, timeout=120)
                 run('xcrun', 'simctl', 'bootstatus', udid, '-b', timeout=360)
                 print(f'Simulator {index + 1} ready', flush=True)
+            boot(0)
             server = ThreadingHTTPServer(('127.0.0.1', 0), Lobby)
             server.rooms = {}
             server.lock = threading.Lock()
@@ -100,18 +105,22 @@ def main(source):
             thread.start()
             base = f'http://127.0.0.1:{server.server_port}'
             names = ('AIRiOS-Q-11111111-11111111', 'AIRiOS-Q-22222222-22222222')
-            for mode in ('coop', 'competition'):
-                with server.lock:
-                    server.rooms.clear()
-                def invoke(index):
-                    result = subprocess.run(['xcrun', 'simctl', 'spawn', devices[index], binary, base, mode, names[index]], capture_output=True, text=True, timeout=150)
-                    if result.returncode:
-                        raise RuntimeError(f'{mode} simulator {index + 1} exited {result.returncode}: {result.stdout} {result.stderr}')
-                    return result.stdout.strip()
-                with ThreadPoolExecutor(max_workers=2) as executor:
-                    results = list(executor.map(invoke, range(2)))
-                assert sorted(results) == [mode + ' guest UDP round trip observed', mode + ' host UDP round trip observed'], results
-                print(mode + ': two iOS simulator probes matched and exchanged UDP packets', flush=True)
+            def check_pair(targets, label):
+                for mode in ('coop', 'competition'):
+                    with server.lock:
+                        server.rooms.clear()
+                    def invoke(index):
+                        result = subprocess.run(['xcrun', 'simctl', 'spawn', targets[index], binary, base, mode, names[index]], capture_output=True, text=True, timeout=150)
+                        if result.returncode:
+                            raise RuntimeError(f'{mode} probe {index + 1} exited {result.returncode}: {result.stdout} {result.stderr}')
+                        return result.stdout.strip()
+                    with ThreadPoolExecutor(max_workers=2) as executor:
+                        results = list(executor.map(invoke, range(2)))
+                    assert sorted(results) == [mode + ' guest UDP round trip observed', mode + ' host UDP round trip observed'], results
+                    print(mode + ': ' + label + ' matched and exchanged UDP packets', flush=True)
+            check_pair([devices[0], devices[0]], 'two probes on one simulator')
+            boot(1)
+            check_pair(devices, 'two simulator probes')
     finally:
         if server:
             server.shutdown()

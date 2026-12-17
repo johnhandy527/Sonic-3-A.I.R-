@@ -1,5 +1,6 @@
 name: iOS simulator matchmaking probe
 
+# Run one-simulator and two-simulator controls with synthetic lobby data.
 on:
   workflow_dispatch:
   push:
